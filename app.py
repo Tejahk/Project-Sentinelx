@@ -1,0 +1,133 @@
+import hmac
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+from flask import Flask, abort, g, request
+from werkzeug.exceptions import HTTPException
+
+from detection import ingest
+
+
+def create_app():
+    app = Flask(__name__, static_url_path='/assets')
+    app.config['MAX_CONTENT_LENGTH'] = 8192
+    keys = {role: os.environ.get('SX_' + role.upper(), '')
+            for role in ('analyst', 'viewer', 'collector')}
+    if any(len(k) < 32 or not k.isascii() or not k.isprintable() or ' ' in k
+           for k in keys.values()) or len(set(keys.values())) != len(keys):
+        raise RuntimeError('Set three distinct SX role tokens of 32+ printable ASCII characters without spaces')
+    Path(app.instance_path).mkdir(mode=0o700, exist_ok=True)
+    path = os.getenv('SX_DB') or str(Path(app.instance_path) / 'sentinel.db')
+
+    if Path(path).resolve().is_relative_to(Path(app.static_folder).resolve()):
+        raise RuntimeError('SX_DB must be outside the public static directory')
+
+    def db():
+        if 'db' not in g:
+            g.db = sqlite3.connect(path)
+            g.db.row_factory = sqlite3.Row
+            g.db.execute('PRAGMA foreign_keys=ON')
+        return g.db
+
+    @app.teardown_appcontext
+    def close(error):
+        if 'db' in g:
+            g.db.close()
+
+    with app.app_context():
+        db().executescript(Path(__file__).with_name('schema.sql').read_text())
+
+    @app.before_request
+    def authorize():
+        if request.path.startswith('/api/'):
+            header = request.headers.get('Authorization', '').encode()
+            g.role = next((role for role, key in keys.items()
+                           if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
+            if not g.role:
+                abort(401)
+            if request.method == 'POST':
+                allowed = ('collector', 'analyst')
+            elif request.method == 'PATCH':
+                allowed = ('analyst',)
+            else:
+                allowed = ('viewer', 'analyst')
+            if g.role not in allowed:
+                abort(403)
+
+    @app.after_request
+    def secure(response):
+        response.headers.update({
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+            'Referrer-Policy': 'no-referrer'
+        })
+        return response
+
+    @app.errorhandler(HTTPException)
+    def error(exc):
+        return {'error': exc.name}, exc.code
+
+    def payload():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            abort(400)
+        return data
+
+    @app.get('/')
+    def home():
+        return app.send_static_file('index.html')
+
+    @app.post('/api/events')
+    def submit():
+        try:
+            return ingest(db(), payload()), 201
+        except ValueError:
+            abort(400)
+
+    @app.get('/api/dashboard')
+    def dashboard():
+        sim = request.args.get('simulated', '1')
+        if sim not in ('0', '1'):
+            abort(400)
+        conn = db()
+        conn.execute('BEGIN')
+        events = conn.execute('SELECT * FROM events WHERE simulated=? ORDER BY id DESC LIMIT 50', (sim,))
+        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated
+            FROM alerts a JOIN events e ON a.event=e.id WHERE e.simulated=?
+            ORDER BY a.status='Resolved', a.id DESC''', (sim,))
+        return dict(role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
+                    total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
+
+    @app.route('/api/incidents/<int:aid>', methods=['GET', 'PATCH'])
+    def incident(aid):
+        conn = db()
+        if aid > 2**63 - 1:
+            abort(404)
+        if request.method == 'PATCH':
+            data = payload()
+            if set(data) != {'status', 'owner', 'note'}:
+                abort(400)
+            status, owner, note = (data[k] for k in ('status', 'owner', 'note'))
+            if status not in ('Open', 'Investigating', 'Resolved'):
+                abort(400)
+            if any(not isinstance(s, str) or not s.strip() or len(s) > limit or
+                   any(0xd800 <= ord(c) <= 0xdfff for c in s)
+                   for s, limit in [(owner, 64), (note, 1000)]):
+                abort(400)
+            now = int(time.time())
+            with conn:
+                if not conn.execute('UPDATE alerts SET status=?,owner=?,updated=? WHERE id=?',
+                                    (status, owner.strip(), now, aid)).rowcount:
+                    abort(404)
+                conn.execute('INSERT INTO notes VALUES(NULL,?,?,?)',
+                             (aid, now, f'{status} · {owner.strip()} — {note.strip()}'))
+        row = conn.execute('SELECT * FROM alerts WHERE id=?', (aid,)).fetchone()
+        if not row:
+            abort(404)
+        notes = conn.execute('SELECT * FROM notes WHERE alert=? ORDER BY id DESC', (aid,))
+        return dict(**row, notes=list(map(dict, notes)))
+
+    return app

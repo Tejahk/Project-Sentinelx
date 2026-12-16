@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel X · Operations</title><link rel="stylesheet" href="/assets/style.css">
+<header><strong>◈ &nbsp; SENTINEL <b>X</b></strong><span>SECURITY OPERATIONS</span><button id="exit" hidden>Sign out</button></header>
+<main>
+<form id="login"><small>WORKSPACE ACCESS</small><h1>Sentinel X</h1>
+<label>Analyst or viewer token<input id="token" type="password" autocomplete="off" required></label><button class="primary">Sign in →</button></form>
+<div id="workspace" hidden>
+<div class="bar"><h1>Threat overview</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
+<button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
+<div id="metrics"></div>
+<div class="grid"><section><h2>Alert queue</h2><div id="alerts"></div></section>
+<section><h2>Investigation</h2><div id="detail">Select an alert to review evidence.</div>
+<form id="edit" hidden><label>Assigned to<input required maxlength="64" id="owner"></label>
+<label>Status<select id="status"><option>Open</option><option>Investigating</option><option>Resolved</option></select></label>
+<label>Investigation or resolution note<textarea required maxlength="1000" id="note"></textarea></label>
+<button class="primary">Save update</button></form><div id="notes"></div></section></div>
+<section><h2>Recent activity · latest 50</h2><div id="events"></div></section>
+</div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script></html>

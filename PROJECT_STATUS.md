@@ -11,3 +11,7 @@
 - Reviewed role checks, token handling, validation, bound SQL, detection windows and deployment instructions. No committed credentials identified. test_app.py adds database placement, request limits and distinct IP/port checks. All 7 tests and pip check passed.
 - Verified license files for all 8 pinned packages. Blinker and Gunicorn use MIT, the other six use BSD-3-Clause. No dependencies vendored. If bundling dependencies, retain notices including Werkzeug's Silk icon attribution (Mark James, CC BY 2.5 or 3.0).
 - Pending operator setup — private storage, role secrets and rate-limited HTTPS. No production deployment tested.
+
+## PR #1 merge readiness
+- GitHub reported CLEAN and MERGEABLE at aa7871a with no checks listed. No blocker or code change required. Only this status file changed, so tests were not rerun.
+- Local instance/ mode is 0700. Startup requires three distinct environment tokens, unset here. HTTPS and rate limiting are documented proxy requirements. No GitHub deployment or proxy configuration was available to verify production settings.

@@ -15,3 +15,7 @@
 ## PR #1 merge readiness
 - GitHub reported CLEAN and MERGEABLE at aa7871a with no checks listed. No blocker or code change required. Only this status file changed, so tests were not rerun.
 - Local instance/ mode is 0700. Startup requires three distinct environment tokens, unset here. HTTPS and rate limiting are documented proxy requirements. No GitHub deployment or proxy configuration was available to verify production settings.
+
+## Cloud deployment preparation
+- PR #1 merged. README.md now covers one DigitalOcean Ubuntu Droplet, private persistent SQLite, systemd role secrets, Gunicorn, Nginx rate limits, TLS renewal and verification.
+- Seven local tests passed and deployment commands passed Bash syntax validation. No application or dependency changes. No production credentials created or services purchased. Deployment and live checks await approval.

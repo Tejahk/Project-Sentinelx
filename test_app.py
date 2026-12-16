@@ -23,6 +23,31 @@ class Workflow(unittest.TestCase):
     def submit(self, data):
         return self.client.post('/api/events', headers=self.c, json=data)
 
+    def test_private_database(self):
+        with tempfile.TemporaryDirectory(dir='static') as directory:
+            path = Path(directory) / 'review.db'
+            with patch.dict(os.environ, SX_DB=str(path)):
+                with self.assertRaisesRegex(RuntimeError, 'SX_DB'):
+                    create_app()
+            self.assertFalse(path.exists())
+
+    def test_request_limits(self):
+        for body, expected in [(b'[' * 1200 + b']' * 1200, 400), (b' ' * 8193, 413)]:
+            result = self.client.post('/api/events', headers=self.c, data=body,
+                                      content_type='application/json')
+            self.assertEqual(result.status_code, expected)
+
+    def test_distinct_thresholds(self):
+        for event in self.logs[5:6] + self.logs[7:11]:
+            self.assertEqual(self.submit(event).json['rules'], [])
+        mapped = self.logs[5] | {'ip': '::ffff:' + self.logs[5]['ip']}
+        self.assertEqual(self.submit(mapped).json['rules'], [])
+        self.assertEqual(self.submit(self.logs[6]).json['rules'], ['Unusual login'])
+        self.assertEqual(self.submit(self.logs[6]).json['rules'], [])
+        self.assertEqual(self.submit(self.logs[7]).json['rules'], [])
+        self.assertEqual(self.submit(self.logs[-1]).json['rules'], ['Simulated scan'])
+        self.assertEqual(self.submit(self.logs[-1]).json['rules'], [])
+
     def test_roles(self):
         self.assertEqual(self.client.get('/api/dashboard').status_code, 401)
         self.assertEqual(self.client.get('/api/dashboard', headers=self.c).status_code, 403)

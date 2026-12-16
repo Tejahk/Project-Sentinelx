@@ -21,6 +21,9 @@ def create_app():
     Path(app.instance_path).mkdir(mode=0o700, exist_ok=True)
     path = os.getenv('SX_DB') or str(Path(app.instance_path) / 'sentinel.db')
 
+    if Path(path).resolve().is_relative_to(Path(app.static_folder).resolve()):
+        raise RuntimeError('SX_DB must be outside the public static directory')
+
     def db():
         if 'db' not in g:
             g.db = sqlite3.connect(path)

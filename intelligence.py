@@ -4,6 +4,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import threading
 import time
 from urllib.parse import quote
@@ -17,7 +18,7 @@ class Providers:
     def __init__(self):
         self.lock = threading.Lock()
         self.cache = {}
-        self.calls = {name: deque() for name in ('VirusTotal', 'AbuseIPDB', 'OpenAI')}
+        self.calls = {name: deque() for name in ('VirusTotal', 'AbuseIPDB', 'OpenAI', 'Gemini')}
 
     def fetch(self, provider, key, cache_key, load):
         if not key:
@@ -83,20 +84,31 @@ class Providers:
         # No free-form input, identifiers, counts, timestamps or notes cross this boundary.
         definition = next((r.description for r in CATALOG if r.name == rule_name),
                           'Match against a local indicator')
-        key = os.getenv('SX_OPENAI_KEY')
+        gemini = os.getenv('SX_GEMINI_KEY')
+        provider = 'Gemini' if gemini else 'OpenAI'
+        key = gemini or os.getenv('SX_OPENAI_KEY')
+        model = 'gpt-4o-mini'
+        if gemini:
+            model = os.getenv('SX_GEMINI_MODEL', '').strip().removeprefix('models/')
+            if not re.fullmatch(r'gemini-[a-z0-9][a-z0-9.-]{0,95}', model):
+                return {'provider': provider, 'status': 'Check SX_GEMINI_MODEL'}
 
         def generate():
-            request = {'model': 'gpt-4o-mini', 'store': False, 'max_tokens': 500,
-                       'response_format': {'type': 'json_object'},
-                       'messages': [{'role': 'user', 'content':
-                        'Return a JSON object with two strings, single and multiple. Analyze this '
-                        'detection for one observed source and for multiple distinct sources. '
-                        'Each string should explain risk, a benign explanation, verification and '
-                        'proportionate mitigation in 75 words. Sources may be masked or unknown. '
-                        'No commands, links, or claims of compromise. Detection: ' + definition}]}
-            obj = exchange('api.openai.com', '/v1/chat/completions',
-                           {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, request)
-            text = obj['choices'][0]['message']['content']
+            prompt = (
+                'Return a JSON object with two strings, single and multiple. Analyze this '
+                'detection for one observed source and for multiple distinct sources. '
+                'Each string should explain risk, a benign explanation, verification and '
+                'proportionate mitigation in 75 words. Sources may be masked or unknown. '
+                'No commands, links, or claims of compromise. Detection: ' + definition)
+            if gemini:
+                text = gemini_text(model, key, prompt)
+            else:
+                request = {'model': model, 'store': False, 'max_tokens': 500,
+                           'response_format': {'type': 'json_object'},
+                           'messages': [{'role': 'user', 'content': prompt}]}
+                obj = exchange('api.openai.com', '/v1/chat/completions',
+                               {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, request)
+                text = obj['choices'][0]['message']['content']
             if not isinstance(text, str) or not text.strip() or key in text:
                 raise ValueError
             variants = json.loads(text)
@@ -109,10 +121,23 @@ class Providers:
             return variants
 
         # Select the evidence-matched interpretation locally, even on a cache hit.
-        reply = self.fetch('OpenAI', key, definition, generate)
+        reply = self.fetch(provider, key, (model, definition), generate)
+        reply['provider'] = provider
         if 'result' in reply:
             reply['result'] = reply['result']['multiple' if multiple else 'single']
         return reply
+
+
+def gemini_text(model, key, prompt):
+    body = {'contents': [{'parts': [{'text': prompt}]}],
+            'generationConfig': {'responseMimeType': 'application/json', 'maxOutputTokens': 2048}}
+    result = exchange('generativelanguage.googleapis.com', f'/v1beta/models/{model}:generateContent',
+                      {'x-goog-api-key': key, 'Content-Type': 'application/json'}, body)
+    candidate = result['candidates'][0]
+    if not isinstance(candidate, dict) or candidate.get('finishReason') != 'STOP':
+        raise ValueError
+    parts = candidate['content']['parts']
+    return ''.join(part['text'] for part in parts if isinstance(part, dict) and not part.get('thought'))
 
 
 class Quota(Exception):

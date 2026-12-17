@@ -80,9 +80,9 @@ $('briefForm').onsubmit = action(async () => {
     node('p',data.summary), node('small','Peak risk ' + (data.risk ?? 'unscored') + ' · ' +
       (data.technique || 'No technique mapped')),node('h3','Recommended checks · local rules (non-AI)'),
     node('p',data.mitigation))
-  if (g.status === 'Available') root.append(node('h3','AI guidance · verify independently'),
+  if (g.status === 'Available') root.append(node('h3',g.provider + ' guidance · verify independently'),
     node('p',g.result),node('small',(g.cached ? 'Cached · ' : '') + stamp(g.checked)))
-  else root.append(node('small','Non-AI analysis · OpenAI: ' + g.status))
+  else root.append(node('small','Non-AI analysis · ' + (g.provider ? g.provider + ' · ' : '') + g.status))
   root.append(node('h3','Supporting events · latest ' + data.citations.length + ' of ' + data.count))
   for (const e of data.citations) root.append(node('p','#'+e.id+' · '+e.kind+' · '+stamp(e.ts)))
   root.append(button('Review evidence',()=>openCase(id)))

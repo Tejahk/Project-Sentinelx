@@ -27,3 +27,16 @@ textarea{min-height:85px}
 #notes p{white-space:pre-wrap}
 #error:not(:empty){position:fixed;bottom:10px;left:5%;background:#842841;padding:12px}
 @media(max-width:800px){.grid{grid-template-columns:1fr}.bar,#metrics{flex-wrap:wrap}.metric{min-width:42%}header span{display:none}}
+nav,.controls,#saved{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.controls label{flex:1 1 150px;min-width:0;margin:0}
+.controls input,.controls select{margin-bottom:0;min-width:0}
+.controls input[type=checkbox]{display:inline;width:auto;accent-color:#55e5c1}
+.controls,#hunt section,#saved{margin-bottom:18px}
+#ruleList form{padding:14px 0;border-top:1px solid #344762}
+#ruleList span{flex:2 1 300px}
+summary{cursor:pointer;padding:8px 0}
+details{border-bottom:1px solid #344762;padding:6px 0}
+details p{color:#b6c9df}
+a{color:#55e5c1}
+button:disabled{opacity:.55;cursor:default}
+[hidden]{display:none!important}

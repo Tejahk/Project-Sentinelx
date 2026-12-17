@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 
 from detection import ingest
 import telemetry
+import hunting
 
 
 def create_app():
@@ -60,6 +61,8 @@ def create_app():
                 abort(401)
             if request.endpoint == 'register':
                 allowed = ('analyst',)
+            elif request.endpoint == 'search_events':
+                allowed = ('viewer', 'analyst')
             elif request.method == 'POST':
                 allowed = ('collector', 'analyst')
             elif request.method == 'PATCH':
@@ -118,8 +121,8 @@ def create_app():
         events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
             w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
             WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
-        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated
-            FROM alerts a JOIN events e ON a.event=e.id WHERE e.simulated=?
+        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique
+            FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id WHERE e.simulated=?
             ORDER BY a.status='Resolved', a.id DESC''', (sim,))
         collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
             COALESCE(seen>=?,0) AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
@@ -149,10 +152,13 @@ def create_app():
                     abort(404)
                 conn.execute('INSERT INTO notes VALUES(NULL,?,?,?)',
                              (aid, now, f'{status} · {owner.strip()} — {note.strip()}'))
-        row = conn.execute('SELECT * FROM alerts WHERE id=?', (aid,)).fetchone()
+        row = conn.execute('''SELECT a.*,e.simulated,f.risk,f.technique,f.hits
+            FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
+            WHERE a.id=?''', (aid,)).fetchone()
         if not row:
             abort(404)
         notes = conn.execute('SELECT * FROM notes WHERE alert=? ORDER BY id DESC', (aid,))
-        return dict(**row, notes=list(map(dict, notes)))
+        return dict(**row, evidence=hunting.timeline(conn, aid), notes=list(map(dict, notes)))
 
+    hunting.install(app, db, payload)
     return app

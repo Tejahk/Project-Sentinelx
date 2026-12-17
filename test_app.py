@@ -87,3 +87,78 @@ class Workflow(unittest.TestCase):
             self.assertEqual(result.status_code, 400 if status == 'Invalid' else 200)
         case = create_app().test_client().get(path, headers=self.v).json
         self.assertEqual((case['owner'], case['status'], len(case['notes'])), ('Alex', 'Resolved', 2))
+
+    def hunt(self, page=1, sim=1, **filters):
+        return self.client.post(f'/api/hunt?simulated={sim}', headers=self.v,
+                                json=dict(filters=filters, page=page))
+
+    def change(self, section, sim=1, **data):
+        return self.client.patch(f'/api/catalog/{section}?simulated={sim}', headers=self.a, json=data)
+
+    def test_correlation_scope_and_evidence(self):
+        base = self.logs[0]
+        success = base | {'kind': 'success'}
+        for _ in range(3):
+            self.submit(base)
+        for other in [success | {'account': 'else'}, success | {'ip': '192.0.2.99'},
+                      success | {'simulated': False}]:
+            self.assertNotIn('Success after failures', self.submit(other).json['rules'])
+        self.assertIn('Success after failures', self.submit(success).json['rules'])
+        alerts = self.client.get('/api/dashboard', headers=self.v).json['alerts']
+        hit = next(a for a in alerts if a['rule'] == 'Success after failures')
+        self.assertEqual(hit['technique'], 'T1078')
+        case = self.client.get('/api/incidents/' + str(hit['id']), headers=self.v).json
+        self.assertEqual([e['id'] for e in case['evidence']], [1, 2, 3, 7])
+        self.assertTrue(all(e['simulated'] for e in case['evidence']))
+
+    def test_custom_windows_and_dedup(self):
+        rule = dict(name='Repeated failures', threshold=2, seconds=10)
+        self.assertEqual(self.change('rules', **rule).status_code, 200)
+        for ts, expected in [(100, []), (111, []), (121, ['Repeated failures']), (121, [])]:
+            with patch('detection.time.time', return_value=ts):
+                self.assertEqual(self.submit(self.logs[0]).json['rules'], expected)
+        item = self.client.get('/api/incidents/1', headers=self.v).json
+        self.assertEqual((item['hits'], item['risk'], len(item['evidence'])), (2, 43, 3))
+        for _ in range(2):
+            self.assertEqual(self.submit(self.logs[0] | {'simulated': False}).json['rules'], [])
+
+    def test_local_ioc(self):
+        self.assertEqual(self.change('indicators', field='account', value='AVA').status_code, 200)
+        self.assertEqual(self.submit(self.logs[0] | {'simulated': False}).json['rules'], [])
+        self.assertEqual(self.submit(self.logs[0]).json['rules'], ['IOC match'])
+        self.assertEqual(self.submit(self.logs[0]).json['rules'], [])
+        self.assertEqual(len(self.hunt(ioc=True).json['events']), 2)
+        self.assertEqual(self.hunt(sim=0, ioc=True).json['events'], [])
+        self.assertEqual(self.change('indicators', sim=0, remove=1).status_code, 404)
+        self.assertEqual(self.change('indicators', remove=1).status_code, 200)
+        self.assertEqual(self.hunt(ioc=True).json['events'], [])
+
+    def test_paging_and_saved_filters(self):
+        for _ in range(26):
+            self.submit(self.logs[5])
+        query = dict(q='AVA', kind='success')
+        first = self.hunt(**query).json
+        second = self.hunt(page=2, **query).json
+        self.assertTrue(first['more'])
+        self.assertEqual(len(first['events']), 25)
+        self.assertEqual([e['id'] for e in second['events']], [1])
+        self.assertFalse(second['more'])
+        self.assertEqual(self.hunt(kind='failure').json['events'], [])
+        self.assertEqual(self.change('searches', name='Logins', filters=query).status_code, 200)
+        client = create_app().test_client()
+        for sim in [0, 1]:
+            saved = client.get(f'/api/catalog?simulated={sim}', headers=self.v).json['searches']
+            self.assertEqual([s['filters'] for s in saved], [query] if sim else [])
+
+    def test_hunting_permissions_and_validation(self):
+        for role in [self.v, self.c]:
+            for section in ('rules', 'searches', 'indicators'):
+                response = self.client.patch('/api/catalog/' + section + '?simulated=1', headers=role, json={})
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.post('/api/hunt?simulated=0', headers=self.c, json={}).status_code, 403)
+        self.assertEqual(self.client.get('/api/catalog?simulated=0', headers=self.c).status_code, 403)
+        for bad in [dict(q="'"), dict(start=100, end=10), dict(kind='other'), dict(page=False), dict(ioc=1)]:
+            self.assertEqual(self.hunt(**bad).status_code, 400)
+        for bad in [False, 0, 101]:
+            self.assertEqual(self.change('rules', name='Brute force', threshold=bad, seconds=10).status_code, 400)
+        self.assertEqual(self.change('indicators', field='ip', value='bad').status_code, 400)

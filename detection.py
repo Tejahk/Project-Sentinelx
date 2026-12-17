@@ -1,4 +1,5 @@
 """Normalize one event and correlate by server receipt time."""
+from dataclasses import dataclass
 import ipaddress
 import re
 import time
@@ -39,32 +40,92 @@ def store_event(db, normalized, now):
     sim, kind, ip, account, port = normalized
     event = db.execute('INSERT INTO events VALUES(NULL,?,?,?,?,?,?)',
                        (now, sim, kind, ip, account, port)).lastrowid
-    rules = []
+    matches = []
+    values = dict(account=account, ip=ip, port=port)
+    for rule in configured(db, sim):
+        if rule['trigger'] != kind:
+            continue
+        group = rule['group_by']
+        subject = values[group]
+        distinct = rule['distinct']
+        sequence = rule['name'] == 'Success after failures'
+        # Only identifiers from the fixed catalog below enter the query.
+        projection = 'max(id) AS id' if distinct else 'id'
+        grouping = f'GROUP BY {distinct}' if distinct else ''
+        condition = 'AND ip=?' if sequence else ''
+        args = [sim, 'failure' if sequence else kind, subject, now-rule['seconds'], now]
+        if sequence:
+            args.append(ip)
+            subject += '|' + ip
+        rows = db.execute(f"""SELECT {projection} FROM events
+            WHERE simulated=? AND kind=? AND {group}=? AND ts BETWEEN ? AND ? {condition}
+            {grouping} ORDER BY id DESC LIMIT ?""",
+            (*args, rule['threshold'] + 5)).fetchall()
+        if len(rows) >= rule['threshold']:
+            ids = [r['id'] for r in rows]
+            reason = f"{rule['description']} · at least {rule['threshold']} within {rule['seconds']}s"
+            matches.append((rule, subject, reason, ids, len(ids)-rule['threshold']))
 
-    def count(expression, condition, value):
-        # SQL fragments are fixed constants below. Event values are bound.
-        return db.execute(f'''SELECT count({expression}) FROM events
-            WHERE simulated=? AND kind=? AND ts BETWEEN ? AND ? AND {condition}''',
-                          (sim, kind, now - 300, now, value)).fetchone()[0]
+    for ioc in db.execute("""SELECT field,value FROM indicators WHERE simulated=? AND
+            ((field='ip' AND value=?) OR (field='account' AND value=?))""", (sim, ip, account)):
+        field = ioc['field']
+        matches.append((dict(name='IOC match', weight=75, seconds=300, technique=None),
+                        field + ':' + ioc['value'], 'Local indicator matched ' + field, [event], 0))
 
-    # Only a new distinct value can cross a distinct-count threshold.
-    prior = db.execute("""SELECT 1 FROM events WHERE simulated=? AND kind=?
-        AND ts BETWEEN ? AND ? AND ip=? AND account IS ? AND port IS ? AND id<?
-        LIMIT 1""", (sim, kind, now - 300, now, ip, account, port, event)).fetchone()
+    created = []
+    for rule, subject, reason, ids, excess in matches:
+        name = rule['name']
+        risk = min(100, rule['weight'] + excess * 3 + (10 if len(matches) > 1 else 0))
+        existing = db.execute("""SELECT f.alert FROM findings f JOIN alerts a ON a.id=f.alert
+            WHERE f.simulated=? AND f.rule=? AND f.subject=? AND f.last_ts BETWEEN ? AND ?
+            AND a.status!='Resolved' ORDER BY f.last_ts DESC LIMIT 1""",
+            (sim, name, subject, now-rule['seconds'], now)).fetchone()
+        if existing:
+            aid = existing['alert']
+            db.execute("""UPDATE findings SET last_ts=?,hits=hits+1,risk=max(risk,?)
+                          WHERE alert=?""", (now, risk, aid))
+        else:
+            severity = 'High' if rule['weight'] >= 65 else 'Medium'
+            aid = db.execute("""INSERT INTO alerts(event,rule,severity,reason,updated)
+                VALUES(?,?,?,?,?)""", (event, name, severity, reason, now)).lastrowid
+            db.execute("""INSERT INTO findings(alert,simulated,rule,subject,last_ts,risk,technique)
+                          VALUES(?,?,?,?,?,?,?)""", (aid, sim, name, subject, now, risk, rule['technique']))
+            created.append(name)
+        db.executemany('INSERT OR IGNORE INTO evidence VALUES(?,?)',
+                       [(aid, i) for i in set(ids + [event])])
+    return {'event': event, 'rules': created}
 
-    if kind == 'failure':
-        if count('*', 'account=?', account) == 3:
-            rules.append(('Repeated failures', 'Medium', f'3 failures for {account} in 5 min'))
-        if count('*', 'ip=?', ip) == 5:
-            rules.append(('Brute force', 'High', '5 failed logins from one IP in 5 min'))
-        if not prior and count('DISTINCT account', 'ip=?', ip) == 3:
-            rules.append(('Suspicious IP', 'High', 'Failures across 3 accounts in 5 min'))
-    elif kind == 'port':
-        if not prior and count('DISTINCT port', 'ip=?', ip) == 5:
-            rules.append(('Simulated scan', 'Medium', '5 distinct ports from one IP in 5 min'))
-    elif not prior and count('DISTINCT ip', 'account=?', account) == 2:
-        rules.append(('Unusual login', 'Medium', f'{account} signed in from 2 IPs in 5 min'))
 
-    db.executemany('INSERT INTO alerts(event,rule,severity,reason,updated) VALUES(?,?,?,?,?)',
-                   [(event, *rule, now) for rule in rules])
-    return {'event': event, 'rules': [r[0] for r in rules]}
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    trigger: str
+    group_by: str
+    distinct: str | None
+    threshold: int
+    weight: int
+    technique: str
+    description: str
+
+
+CATALOG = (
+    Rule('Repeated failures', 'failure', 'account', None, 3, 40, 'T1110', 'Failures for one account'),
+    Rule('Brute force', 'failure', 'ip', None, 5, 70, 'T1110', 'Failures from one IP'),
+    Rule('Suspicious IP', 'failure', 'ip', 'account', 3, 65, 'T1110', 'Distinct failed accounts per IP'),
+    Rule('Simulated scan', 'port', 'ip', 'port', 5, 45, 'T1046', 'Distinct ports per IP'),
+    Rule('Unusual login', 'success', 'account', 'ip', 2, 50, 'T1078', 'Distinct successful IPs per account'),
+    Rule('Success after failures', 'success', 'account', None, 3, 80, 'T1078',
+         'Successful login following failures for the same account and IP'),
+)
+
+
+def configured(db, sim):
+    overrides = {r['rule']: r for r in db.execute('SELECT * FROM rule_settings WHERE simulated=?', (sim,))}
+    for rule in CATALOG:
+        if not sim and rule.trigger == 'port':
+            continue
+        setting = overrides.get(rule.name)
+        yield vars(rule) | {
+            'threshold': setting['threshold'] if setting else rule.threshold,
+            'seconds': setting['seconds'] if setting else 300,
+        }

@@ -36,8 +36,19 @@ Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the a
 | Suspicious IP | 3 distinct failed accounts from one IP | High |
 | Unusual login | 2 successful source IPs for one account | Medium |
 | Simulated scan | 5 distinct ports from one IP | Medium |
+| Success after failures | Successful login after 3 failures for the same IP and account | High |
 
-Rules fire when the threshold is reached. Counts can fall and trigger again. Treat findings as investigation leads.
+### Detection and hunting
+
+Select Live or Simulated before opening a page. Each stream has separate rule settings, local indicators and saved searches. Analysts maintain these shared lists. Viewers can query and inspect evidence. Collectors have no hunting access.
+
+- **Detection Rules** sets thresholds from 2 to 100 and windows from 1 to 86,400 seconds. Changes affect subsequent evaluations, including earlier events still inside the window. The scan rule remains simulation only.
+- **Threat Hunting** searches by substring across stored IP, account, hostname, port, record and internal event numbers. Combine with outcome, Windows ID, local date range or current indicator matches. Results are newest ingested first, 25 per page. Expand an event to open linked investigations. Saved filters and names are shared, so avoid sensitive input.
+- **Local indicators** match exact normalized IPs and accounts. Use the stored pseudonyms for Windows events. Adding an indicator enables retrospective search and alerts on new matches. Removing it preserves prior evidence.
+- **MITRE ATT&CK** links rule coverage and alert counts to technique references. These are hypotheses. Local indicators have no inferred technique.
+- **Investigations** combine notes and linked events. Older alerts retain their trigger and notes without invented scores or reconstructed history. New alerts group by rule, stream and subject while unresolved and within the window since the last match (300 seconds for indicators). A sequence uses the account and IP pair. Risk retains the highest match score, capped at 100. Each match uses the displayed base (75 for indicators), 3 per observation above threshold up to 15, and 10 if other detections also match. Distinct rules count one observation per unique value.
+
+Startup adds tables and indexes to the existing SQLite database. Back up before upgrading. Detection runs in ingestion order and does not recompute past decisions for late events.
 
 ## API
 

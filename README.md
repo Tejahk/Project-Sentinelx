@@ -1,6 +1,6 @@
 # Sentinel X
 
-A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
+A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite or optional PostgreSQL stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
 
 ## Local setup
 
@@ -27,11 +27,40 @@ The source selector applies across the workspace. The sidebar remembers only the
 
 In Incidents, review the expandable evidence and notes, then pivot from the related activity panel to Threat Hunting. Related records share a stored host, account or IP and are limited to the latest 20 in the same stream. Analysts can assign P1 (highest) to P4, link up to 50 other alerts in the same stream, and download a JSON report. Protect reports as sensitive files containing notes and evidence. Existing clients may omit priority and links on updates.
 
-Endpoints shows Windows heartbeat and ingestion health in the live stream. Activity audit lists the last 200 recorded changes and report exports by stream. Shared tokens identify roles only. This is an operational history in SQLite and is replaced during recovery.
+System health shows Windows heartbeat and ingestion health in the live stream. Activity audit lists the last 200 recorded changes and report exports by stream. Shared tokens identify roles only. This is an operational history in the database and is replaced during recovery.
+
+## Phase 5 deployment and accounts
+
+1. Before any Render change, pause writers, let notification delivery finish and download a verified encrypted backup at `/assets/recovery.html`. Keep the signing key, recovery token, role tokens, provider settings and backup password. Render Free local files can disappear on restart or redeploy.
+2. Keep **SQLite** with `pip install -r requirements.txt` and an existing private `SX_DB`. For **PostgreSQL**, use `pip install -r requirements-postgres.txt` and set secret `SX_POSTGRES_URL` to a dedicated database URL. Use a direct connection with a trusted certificate and a database owner limited to that database. Remote connections require TLS with hostname verification. Leave the URL unset for SQLite. Switching backends creates missing tables without copying data.
+3. After approval start one worker with `gunicorn --no-control-socket --workers 1 --bind 0.0.0.0:$PORT 'app:create_app()'`. Use Python 3.12. Require HTTPS at the trusted proxy. Ensure Gunicorn recognizes forwarded HTTPS only from that proxy. Never expose the upstream directly. Startup adds missing tables. To migrate backends or recover an empty instance, take a safety backup on the destination and restore the source file using the recovery procedure below. Check both streams, roles, registrations, counts and heartbeat before resuming ingestion. For rollback to Phase 4, restore the pre-upgrade backup on a fresh Phase 4 SQLite instance with the original key.
+4. Keep all three original role tokens configured. To add individual accounts, run `python accounts.py` locally for each account and enter an independent strong password at the hidden prompts. Save only the generated scrypt hashes in the secret `SX_USERS` JSON object. Replace both placeholders with distinct hashes. Do not commit the object.
+
+```json
+{"lead":{"role":"admin","hash":"<hash>"},"alex":{"role":"analyst","hash":"<hash>"},"review":{"role":"viewer","hash":"<hash>"}}
+```
+
+Use lowercase usernames (1–32 characters, starting with a letter). Include at least one admin. Edit the secret and restart to add, rotate or remove accounts. Keep it separately backed up. Accounts and session tokens are excluded from snapshots. Test sign-in, then set `SX_NAMED_ONLY=1` to disable shared analyst and viewer access. Leaving it off preserves the original analyst token's rule editing and registration privileges. Collector and recovery credentials remain separate.
+
+| Named role | Permissions |
+|---|---|
+| Viewer | Read dashboard, health, audit, investigations and hunt events |
+| Analyst | Viewer plus ingest, assign cases to analysts/admins, edit incidents, export reports, manage indicators/searches and run response workflows |
+| Admin | Analyst plus rule changes, collector registration and session revocation in System health |
+
+`POST /api/login` accepts JSON with `username` and `password`. Use the returned bearer token in memory. `POST /api/logout` revokes it. Named sessions expire after one hour or worker restart. Login is limited to 8 attempts per peer and 40 total per minute. Authenticated APIs allow 300 requests per principal per minute, device ingestion 180 per device. Limits and sessions are process-local. Retain edge throttling, especially behind shared proxies.
+
+### Operations and notifications
+
+- Command center separates streams. MTTD averages first matched evidence to server detection. MTTR averages detection to resolution for currently resolved cases. Reopening resets resolution time. Negative intervals from clock skew are excluded. Trends use 24 hourly detection buckets. Pre-upgrade cases lack reliable clocks and stay outside timing metrics and SLA. Severity includes historical cases.
+- Resolution targets from detection are P1 1h, P2 4h, P3 24h and P4 72h. Escalation selects P1 and Investigating. Save with owner and note to record it. Filter and sort the timeline or expand a technique in ATT&CK. Health displays collector heartbeats, database connectivity, local configuration and last observed provider outcomes without polling external services.
+- Incident reports use the existing authenticated POST with optional `?format=pdf` or `?format=csv`. Both include notes, evidence references and latest 200 case actions. Use CSV for Unicode text outside the standard PDF fonts. Treat all downloads as confidential.
+- For new **live High** incidents only, set an operator-controlled `SX_WEBHOOK_URL` (HTTPS, JSON text field, optional `SX_WEBHOOK_TOKEN` bearer) or `SX_SMTP_HOST`, `SX_SMTP_FROM`, `SX_SMTP_TO` with implicit TLS on `SX_SMTP_PORT` (default 465). Set `SX_SMTP_USER` and `SX_SMTP_PASSWORD` together if needed. Prefer HTTPS on Render Free where SMTP ports may be blocked. Only the incident number and a fixed high-severity notice leave the server. No simulated notifications go out. Each incident/channel is claimed once. A background worker drains queued rows on successful ingestion. Failures or interrupted sends require operator follow-up in System health. Restore skips unfinished deliveries to avoid replay.
+- Run `python -m unittest` for SQLite. For optional PostgreSQL regression tests install the PostgreSQL requirements and set `SX_TEST_POSTGRES` to a disposable local socket DSN such as `host=/var/run/postgresql dbname=sx_test`. Run `python -m unittest test_app test_telemetry test_response test_operations`. Each test creates and removes its own schema.
 
 ## Phase 4 operations
 
-The existing build and start commands apply. Back up SQLite before updating. No new packages are needed. Configure optional credentials only in the server secret manager or Render Environment. Leave unused keys unset. Changing Render settings can replace the free instance and its local SQLite file.
+The existing build and start commands apply. Back up SQLite before updating. Configure optional credentials only in the server secret manager or Render Environment. Leave unused keys unset. Changing Render settings can replace the free instance and its local SQLite file.
 
 | Server variable | Enables |
 |---|---|
@@ -94,7 +123,7 @@ Send an Authorization header with Bearer followed by the role token. Write JSON 
 
 Run the Gunicorn command above as an unprivileged service behind a rate-limited HTTPS reverse proxy. Keep the upstream private. Inject stable, distinct random tokens via a secret manager, rotate by restarting and keep authorization headers out of logs. Set SX_DB to a file in a private writable persistent directory or persist instance/sentinel.db. Back up SQLite using its backup API and plan retention before ingesting live records.
 
-This MVP targets small trusted teams. Tokens identify roles only, owner names are labels, and notes do not establish personal identity. The alert list is unpaginated. There is no automatic retention.
+This MVP targets small trusted teams. Shared tokens identify roles only. Use named accounts for individual attribution. The alert list is unpaginated. There is no automatic retention.
 
 ### Low-cost deployment on DigitalOcean
 
@@ -245,7 +274,7 @@ Confirm directory mode 700 and owner sentinel. Confirm the same record and regis
 Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
 
 - `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
-- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2, 3 or 4 schema. Phase 2 and 3 restores clear playbook history and notifications. Pending approvals always expire on restore. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2, 3, 4 or 5 schema. Older snapshots clear Phase 5 timings and deliveries. PostgreSQL uses the same signed SQLite format. Phase 2 and 3 restores clear playbook history and notifications. Pending approvals always expire on restore. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
 
 Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
 

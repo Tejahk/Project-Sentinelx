@@ -5,9 +5,10 @@ from flask import abort, g
 
 
 def audit(conn, sim, action, aid=None):
-    # Authentication identifies a role. The assigned owner is not the actor.
-    conn.execute('INSERT INTO activity VALUES(NULL,?,?,?,?,?)',
-                 (int(time.time()), sim, g.role, action, aid))
+    # Never infer the actor from an assignment.
+    actor = g.username + ' · ' + g.role if 'username' in g else g.role
+    conn.execute('INSERT INTO activity(ts,simulated,actor,action,alert) VALUES(?,?,?,?,?)',
+                 (int(time.time()), sim, actor, action, aid))
 
 
 def trend(conn, sim):
@@ -52,8 +53,10 @@ def update(conn, aid, data):
     if current['owner'] != data['owner'].strip():
         changes.append('Assignment changed')
     if priority != current['priority']:
+        if priority < current['priority']:
+            changes.append('Escalated')
         changes.append(f"{current['priority']} → {priority}")
-        conn.execute('INSERT OR REPLACE INTO case_priority VALUES(?,?)', (aid, priority))
+        conn.execute('INSERT INTO case_priority VALUES(?,?) ON CONFLICT(alert) DO UPDATE SET priority=excluded.priority', (aid, priority))
     if data['status'] != current['status']:
         changes.append(f"{current['status']} → {data['status']}")
     audit(conn, sim, ' · '.join(changes), aid)
@@ -77,5 +80,31 @@ def related(conn, aid, sim):
            w.hostname IN (SELECT hostname FROM seed) AS same_host
     FROM events e LEFT JOIN windows_events w ON w.event=e.id
     WHERE e.simulated=? AND e.id NOT IN (SELECT id FROM seed)
-      AND (same_account OR same_ip OR same_host)
+      AND (e.account IN (SELECT account FROM seed) OR e.ip IN (SELECT ip FROM seed) OR w.hostname IN (SELECT hostname FROM seed))
     ORDER BY e.id DESC LIMIT 20''', (aid, aid, sim))))
+
+
+def sla(case):
+    start = case['detected']
+    case['due'] = case['sla'] = None
+    if start is not None:
+        case['due'] = start + {'P1':3600,'P2':14400,'P3':86400,'P4':259200}[case['priority']]
+        late = (case['resolved'] or time.time()) > case['due']
+        case['sla'] = 'Breached' if late else ('Met' if case['resolved'] else 'On track')
+
+
+def metrics(cases):
+    observed = [c for c in cases if c['detected'] is not None]
+    detect = [c['detected'] - c['first_event'] for c in observed if c['first_event'] <= c['detected']]
+    resolve = [c['resolved'] - c['detected'] for c in observed
+               if c['resolved'] is not None and c['resolved'] >= c['detected']]
+    hour = int(time.time()) // 3600
+    counts = dict.fromkeys(range(hour-23, hour+1), 0)
+    for case in observed:
+        bucket = case['detected'] // 3600
+        if bucket in counts:
+            counts[bucket] += 1
+    return dict(mttd=round(sum(detect)/len(detect)) if detect else None,
+                mttr=round(sum(resolve)/len(resolve)) if resolve else None,
+                detected=len(detect), resolved=len(resolve),
+                trend=[dict(ts=h*3600,count=n) for h,n in counts.items()])

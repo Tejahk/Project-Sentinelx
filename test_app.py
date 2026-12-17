@@ -7,10 +7,12 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
+from test_support import isolate
 
 
 class Workflow(unittest.TestCase):
     def setUp(self):
+        isolate(self)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         keys = {role: secrets.token_hex(32) for role in ('ANALYST', 'VIEWER', 'COLLECTOR')}

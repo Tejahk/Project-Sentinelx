@@ -58,3 +58,10 @@
 ### Gemini diagnostics
 - intelligence.py distinguishes HTTP failures, timeouts and incomplete generation using sanitized statuses. test_response.py verifies the gemini-2.5-flash-lite request and fallback with mocked responses. All 40 tests and diff checks passed.
 - Production cause remains unknown. Capture the sanitized status with the affected configuration before changing model, credentials or timeout. No deployment.
+
+## Phase 5 — SOC operations
+- Branch feature/phase5 from ed6b485. accounts.py, app.py and workspace.py add scrypt accounts, session revocation, limits, RBAC, named audit, assignment, escalation, SLA and timing. schema.sql and detection.py persist new incident clocks and notification state. dispatch.py adds live-only email/HTTPS delivery. reports.py adds PDF/CSV.
+- postgres.py, recovery.py, hunting.py, telemetry.py and response.py support optional PostgreSQL and portable signed snapshots. intelligence.py records sanitized provider status. Static dashboard extensions cover accounts, metrics, timelines, coverage, health and exports. Existing tests isolated from production settings via test_support.py.
+- Chromium verified legacy and named roles, responsive views, SOAR, investigation changes, downloads, local HTTPS replay after restart, polling, heartbeat and encrypted recovery. Fixed the collector stream comparison and delivery argument order found during testing.
+- Final checks — 45 SQLite and 37 PostgreSQL tests passed. test_operations.py covers RBAC, expiry, revocation, limits, metrics, PDF/CSV, deduplicated notifications and cross-engine restore. test_recovery.py verifies signed Phase 4 migration and suppression of pending deliveries. Both Chromium suites, JS syntax and pip check passed.
+- README.md, .env.example and requirements files document installation, permissions, timing and rollback. Single worker only. PostgreSQL tested via local Unix socket. Provider, email and webhook calls mocked. Historical timing unavailable. No native Windows, hosted TLS, delivery or Render deployment tests. Preserve pre-upgrade backup before any Render change. Pending PR review and approval.

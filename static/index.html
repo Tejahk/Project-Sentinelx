@@ -6,13 +6,14 @@
 <span>SECURITY OPERATIONS</span><small id="identity"></small><button id="exit" hidden>Sign out</button></header>
 <main>
 <form id="login"><small>WORKSPACE ACCESS</small><h1>Sentinel X</h1>
-<label>Analyst or viewer token<input id="token" type="password" autocomplete="off" required></label><button class="primary">Sign in →</button></form>
+<label>Username · blank for token access<input id="username" autocomplete="username" maxlength="32"></label>
+<label>Password or role token<input id="token" type="password" autocomplete="current-password" required></label><button class="primary">Sign in →</button></form>
 <div id="workspace" hidden>
 <nav id="pages" aria-label="Workspace">
 <small>MONITOR</small>
 <button data-page="overview" class="active">Command center</button>
 <button data-page="stream">Event stream</button>
-<button data-page="endpoints">Endpoints</button>
+<button data-page="endpoints">System health</button>
 <small>INVESTIGATE</small>
 <button data-page="incidents">Incidents</button>
 <button data-page="hunt">Threat Hunting</button>
@@ -28,10 +29,12 @@
 <div class="bar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
 <button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
 <div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
-<section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div></section>
+<section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div><h2>System services</h2><small>Global configuration and last provider result on this worker</small><div id="services"></div>
+<h2>Notification delivery · Live</h2><div id="deliveries"></div>
+<div id="administration" hidden><h2>Account access</h2><div id="accounts"></div></div></section>
 <div id="overview">
 <details id="notices" hidden><summary id="noticeTitle" aria-live="polite"></summary><div id="noticeList"></div></details>
-<div id="metrics"></div>
+<div id="metrics"></div><section class="performance"><div class="bar"><h2>Alert arrivals</h2><small>24 hourly intervals · tracked incidents</small></div><div id="arrivals"></div><div id="timing" class="chips"></div></section>
 <div class="grid charts"><section><div class="bar"><h2>Event volume</h2><small>24 hourly intervals · local time</small></div><div id="trend"></div></section>
 <section><h2>Incident severity</h2><div id="severity"></div></section></div>
 <section><div class="bar"><h2>Incident queue</h2><button id="allCases">View all →</button></div><div id="queue"></div></section>
@@ -40,13 +43,13 @@
 <div id="incidents" hidden>
 <div class="grid"><section><h2>Alert queue</h2><div class="controls"><input id="caseSearch" aria-label="Filter alerts" placeholder="Filter by rule, #ID or owner">
 <select id="caseState" aria-label="Filter status"><option value="">All states</option><option>Open</option><option>Investigating</option><option>Resolved</option></select></div><div id="alerts"></div></section>
-<section><div class="bar"><h2>Investigation</h2><button id="report" hidden>Download report ↓</button></div><div id="detail">Select an alert to review evidence.</div>
-<div id="connections"></div><form id="edit" hidden><div class="controls"><label>Assigned to<input required maxlength="64" id="owner"></label>
+<section><div class="bar"><h2>Investigation</h2><div class="controls" id="exports" hidden><button id="report" hidden>JSON ↓</button><button id="csv">CSV ↓</button><button id="pdf">PDF ↓</button></div></div><div id="detail">Select an alert to review evidence.</div>
+<div id="connections"></div><form id="edit" hidden><div class="controls"><label>Assigned to<input required maxlength="64" id="owner" list="owners"><datalist id="owners"></datalist></label>
 <label>Status<select id="status"><option>Open</option><option>Investigating</option><option>Resolved</option></select></label>
 <label>Priority<select id="priority"><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label></div>
 <label>Linked alert IDs · comma separated<input id="links" placeholder="e.g. 4, 12" pattern="[0-9, ]*"></label>
 <label>Investigation or resolution note<textarea required maxlength="1000" id="note"></textarea></label>
-<button class="primary">Save update</button></form><div id="notes"></div></section></div>
+<button class="primary">Save update</button> <button type="button" id="escalate">Set P1 for escalation</button></form><div id="notes"></div></section></div>
 
 </div>
 <section id="rules" hidden>
@@ -54,7 +57,7 @@
 <div id="ruleList"></div>
 <small>Risk equals base points plus 3 per extra observation (up to 15), plus 10 when multiple rules match one event. Each case retains its peak, capped at 100.</small>
 </section>
-<section id="audit" hidden><h2>Analyst actions · latest 200</h2><small>Actor identifies the authenticated role. Owners are assignment labels.</small><div id="history"></div></section>
+<section id="audit" hidden><h2>Analyst actions · latest 200</h2><small>Named sessions show the user and role. Shared tokens show only the role.</small><div id="history"></div></section>
 <div id="stream" hidden><div class="bar"><button id="pause">Pause</button><small id="streamState"></small></div></div>
 <div id="hunt" hidden>
 <section>
@@ -98,5 +101,5 @@
 <form class="controls" id="planForm"><label>Active incident<select id="runCase" required></select></label>
 <label>Playbook<select id="playbook" required></select></label><button class="primary">Dry run</button></form>
 <h2>Execution history · latest 100</h2><div id="runs"></div></section>
-<section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream.</p><div id="techniques"></div></section>
-</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/response.js"></script></html>
+<section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream. Expand a technique to see mapped rules. Slate · 0, green · 1–4, amber · 5+ alerts.</p><div id="heatmap"></div><div id="techniques"></div></section>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script></html>

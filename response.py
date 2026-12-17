@@ -105,7 +105,7 @@ def decide(conn, sim, data):
             else:
                 state = 'Executed'
                 if book == 'escalate':
-                    conn.execute("INSERT OR REPLACE INTO case_priority VALUES(?,'P1')", (aid,))
+                    conn.execute("INSERT INTO case_priority VALUES(?,'P1') ON CONFLICT(alert) DO UPDATE SET priority=excluded.priority", (aid,))
                 conn.execute("UPDATE alerts SET status='Investigating',updated=? WHERE id=?", (now, aid))
                 conn.execute('INSERT INTO notes(alert,ts,body) VALUES(?,?,?)',
                              (aid, now, f"SOAR #{run['id']} · {run['preview']}"))
@@ -116,7 +116,7 @@ def decide(conn, sim, data):
 
 def install(app, db, payload):
     bp = Blueprint('response', __name__, url_prefix='/api')
-    providers = Providers()
+    providers = app.extensions['providers'] = Providers()
 
     @bp.post('/copilot')
     def analyze():

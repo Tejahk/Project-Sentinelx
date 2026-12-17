@@ -116,7 +116,7 @@ function renderSummary(data) {
   $('severity').replaceChildren(ring,legend)
   table('queue',['Incident','Severity','Priority','Risk','Owner','State','Detected'],
     data.alerts.slice(0,6).map(a => [button('#'+a.id+'  '+a.rule,()=>openCase(a.id)),
-      node('b',a.severity,a.severity),a.priority,a.risk,a.owner || 'Unassigned',a.status,stamp(a.ts)]),
+      node('b',a.severity,a.severity),a.priority,a.risk,a.owner || 'Unassigned',a.status,stamp(a.detected ?? a.ts)]),
     'No incidents in this stream.')
   table('events',['Time','Event','Endpoint','Source','Account / port'],
     data.events.slice(0,8).map(e => [stamp(e.ts),node('span', [e.event_id,e.kind].filter(Boolean).join(' '),
@@ -133,7 +133,7 @@ async function openCase(id) {
 }
 function clearCase() {
   $('detail').textContent = 'Select an alert to review evidence.'
-  $('edit').hidden = $('report').hidden = true
+  $('edit').hidden = $('exports').hidden = $('report').hidden = true
   $('notes').replaceChildren()
   $('connections').replaceChildren()
 }
@@ -180,11 +180,17 @@ $('allCases').onclick = action(()=>navigate('incidents'))
 $('allEvents').onclick = action(()=>navigate('stream'))
 $('caseSearch').oninput = $('caseState').onchange = filterQueue
 $('report').onclick = action(async () => {
-  const data = await api('incidents/' + selected + '/report','POST')
-  const file = new Blob([JSON.stringify(data,null,2)],{type:'application/json'})
+  await downloadReport('json')
+})
+for (const format of ['pdf','csv']) $(format).onclick = action(() => downloadReport(format))
+async function downloadReport(format) {
+  const id = selected
+  const source = $('source').value
+  const data = await api('incidents/' + id + '/report' + (format === 'json' ? '' : '?format='+format),'POST')
+  const file = format !== 'json' ? data : new Blob([JSON.stringify(data,null,2)],{type:'application/json'})
   const link = node('a','')
   link.href = URL.createObjectURL(file)
-  link.download = 'sentinel-' + (data.simulated ? 'simulation' : 'live') + '-' + data.id + '.json'
+  link.download = 'sentinel-' + (source === '1' ? 'simulation' : 'live') + '-' + id + '.' + format
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
-})
+}

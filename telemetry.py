@@ -16,7 +16,7 @@ def register(conn, data):
             or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)):
         abort(400)
     with conn:
-        if not conn.execute('INSERT OR IGNORE INTO collectors(hostname,digest) VALUES(?,?)',
+        if not conn.execute('INSERT INTO collectors(hostname,digest) VALUES(?,?) ON CONFLICT DO NOTHING',
                             (host, digest)).rowcount:
             abort(409)
         audit(conn, 0, "Collector registered")

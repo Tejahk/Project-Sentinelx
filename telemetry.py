@@ -5,6 +5,7 @@ import time
 
 from flask import abort, make_response
 
+from workspace import audit
 from detection import normalize, store_event
 
 
@@ -18,6 +19,7 @@ def register(conn, data):
         if not conn.execute('INSERT OR IGNORE INTO collectors(hostname,digest) VALUES(?,?)',
                             (host, digest)).rowcount:
             abort(409)
+        audit(conn, 0, "Collector registered")
     return {'hostname': host}, 201
 
 

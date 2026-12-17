@@ -5,6 +5,7 @@ from sqlite3 import IntegrityError
 
 from flask import abort, request
 
+from workspace import audit
 from detection import configured, normalize
 
 
@@ -116,6 +117,8 @@ def change(conn, sim, section, data):
                 conn.execute('INSERT INTO indicators(simulated,field,value) VALUES(?,?,?)', (sim, field, value))
             else:
                 abort(400)
+            operation = 'Removed' if 'remove' in data else 'Updated' if section == 'rules' else 'Added'
+            audit(conn, sim, operation + ' · ' + section + (' · ' + data['name'] if section == 'rules' else ''))
     except ValueError:
         abort(400)
     except IntegrityError:

@@ -19,7 +19,15 @@ gunicorn --no-control-socket -b 127.0.0.1:8591 'app:create_app()'
 
 The app reads the process environment directly. See .env.example for names. Never paste tokens into chat, logs or source files.
 
-Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/demo.json produce five alerts. Select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Live events refresh every 10 seconds while visible. Sign out clears the in-memory token.
+Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/demo.json produce five alerts. Open **Incidents**, select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Live events refresh every 10 seconds while visible. Sign out clears the in-memory token.
+
+## Analyst workspace
+
+The source selector applies across the workspace. The sidebar remembers only the collapse preference. Command center shows the selected stream’s counts, hourly event volume and severity distribution. Event stream refreshes the latest 25 results every 10 seconds while visible. Pause to inspect a page. Paging forward pauses updates, and Resume returns to the latest matches. Pausing the display does not stop ingestion.
+
+In Incidents, review the expandable evidence and notes, then pivot from the related activity panel to Threat Hunting. Related records share a stored host, account or IP and are limited to the latest 20 in the same stream. Analysts can assign P1 (highest) to P4, link up to 50 other alerts in the same stream, and download a JSON report. Protect reports as sensitive files containing notes and evidence. Existing clients may omit priority and links on updates.
+
+Endpoints shows Windows heartbeat and ingestion health in the live stream. Activity audit lists the last 200 recorded changes and report exports by stream. Shared tokens identify roles only. This is an operational history in SQLite and is replaced during recovery.
 
 ## Modules and interview guide
 
@@ -201,7 +209,7 @@ Confirm directory mode 700 and owner sentinel. Confirm the same record and regis
 Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
 
 - `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
-- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and matching database schema. Changing it invalidates old backups.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2 or Phase 3 schema. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
 
 Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
 

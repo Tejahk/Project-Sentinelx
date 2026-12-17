@@ -120,3 +120,25 @@ class Recovery(unittest.TestCase):
         snapshot = self.backup()
         self.db.rollback()
         self.assertEqual(snapshot, self.backup())
+
+    def test_phase_two_migration_and_signed_restore(self):
+        self.seed()
+        with self.db:
+            self.db.execute("INSERT INTO case_priority VALUES(1,'P1')")
+            self.db.execute("INSERT INTO activity VALUES(1,1,0,'analyst','test',1)")
+            self.db.execute("INSERT INTO alerts VALUES(2,1,'Other','Medium','test','Open','',1)")
+            self.db.execute("INSERT INTO case_links VALUES(1,2)")
+        full = self.backup()
+        original = self.state()
+        # Recreate the prior schema on the temporary test database.
+        for name in ('case_priority', 'activity', 'case_links'):
+            self.db.execute(f'DROP TABLE {name}')
+        old = recovery.snapshot(self.db, recovery.schema(self.db),
+                                bytes.fromhex(os.environ['SX_BACKUP_KEY']))
+        for _ in range(2):
+            self.client = create_app().test_client()
+            self.assertEqual(self.state()[:-3], original[:-3])
+        self.assertEqual(self.restore(full, self.backup()).status_code, 200)
+        self.assertEqual(self.state(), original)
+        self.assertEqual(self.restore(old, self.backup()).status_code, 200)
+        self.assertEqual(self.state(), original[:-3] + [[], [], []])

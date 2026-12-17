@@ -162,3 +162,50 @@ class Workflow(unittest.TestCase):
         for bad in [False, 0, 101]:
             self.assertEqual(self.change('rules', name='Brute force', threshold=bad, seconds=10).status_code, 400)
         self.assertEqual(self.change('indicators', field='ip', value='bad').status_code, 400)
+
+    def test_workspace_scope_and_authorization(self):
+        for sample in self.logs:
+            self.submit(sample)
+        for _ in range(3):
+            self.submit(self.logs[0] | {'simulated': False})
+        case = '/api/incidents/1'
+        update = dict(priority='P1', owner='Test', note='triaged', links=[2], status='Investigating')
+        for role in (self.c, self.v):
+            self.assertEqual(self.client.patch(case, headers=role, json=update).status_code, 403)
+            self.assertEqual(self.client.post(case + '/report', headers=role).status_code, 403)
+        self.assertEqual(self.client.get('/api/activity?simulated=1', headers=self.c).status_code, 403)
+        self.assertEqual(self.client.get('/api/activity?simulated=1').status_code, 401)
+        for change in [dict(links=[1]), dict(links=[2,6]), dict(links=[True]), dict(priority='P0')]:
+            self.assertEqual(self.client.patch(case, headers=self.a, json=update | change).status_code, 400)
+        self.assertEqual(self.client.get(case, headers=self.v).json['links'], [])
+        self.assertEqual(self.client.get('/api/activity?simulated=1', headers=self.v).json['entries'], [])
+        result = self.client.patch(case, headers=self.a, json=update).json
+        self.assertEqual((result['priority'],result['links'][0]['id']), ('P1', 2))
+        self.assertTrue(result['related'])
+        self.assertTrue(all(e['simulated'] for e in result['related']))
+        self.assertEqual(self.client.get('/api/incidents/2', headers=self.v).json['links'][0]['id'], 1)
+        report = self.client.post(case + '/report', headers=self.a).json
+        self.assertEqual(report['notes'], result['notes'])
+        self.assertEqual(report['evidence'], result['evidence'])
+        self.assertEqual(self.client.get('/api/activity?simulated=0', headers=self.a).json['entries'], [])
+        entries = self.client.get('/api/activity?simulated=1', headers=self.v).json['entries']
+        self.assertEqual([e['actor'] for e in entries], ['analyst','analyst'])
+        self.assertNotIn('triaged', str(entries))
+        del update['links'], update['priority']
+        legacy = self.client.patch(case, headers=self.a, json=update | dict(status='Resolved')).json
+        self.assertEqual((legacy['priority'],legacy['links'][0]['id']), ('P1', 2))
+        unlinked = self.client.patch(case, headers=self.a, json=update | dict(links=[])).json
+        self.assertFalse(unlinked['links'])
+
+    def test_trend_and_activity(self):
+        with patch('time.time', return_value=1700000000):
+            self.submit(self.logs[0])
+            self.submit(self.logs[1] | {'simulated':False})
+        with patch('time.time', return_value=1700003600):
+            self.submit(self.logs[0])
+            data = self.client.get('/api/dashboard?simulated=1',headers=self.v).json
+            self.assertEqual([t['count'] for t in data['trend']], [0]*22+[1,1])
+        self.change('indicators', field='account',value='PrivateLabel')
+        actions = self.client.get('/api/activity?simulated=1',headers=self.a).json['entries']
+        self.assertIn('indicators', actions[0]['action'])
+        self.assertNotIn('privatelabel', str(actions).lower())

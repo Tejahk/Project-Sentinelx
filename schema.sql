@@ -52,3 +52,18 @@ CREATE TABLE IF NOT EXISTS searches(
 );
 CREATE INDEX IF NOT EXISTS account_window ON events(simulated,kind,account,ts);
 CREATE INDEX IF NOT EXISTS ip_window ON events(simulated,kind,ip,ts);
+
+CREATE TABLE IF NOT EXISTS case_priority(
+ alert INTEGER PRIMARY KEY REFERENCES alerts(id), priority TEXT NOT NULL
+ CHECK(priority IN ('P1','P2','P3','P4'))
+);
+CREATE TABLE IF NOT EXISTS case_links(
+ first_id INTEGER NOT NULL REFERENCES alerts(id),
+ second_id INTEGER NOT NULL REFERENCES alerts(id),
+ PRIMARY KEY(first_id,second_id), CHECK(first_id<second_id)
+);
+CREATE TABLE IF NOT EXISTS activity(
+ id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, simulated INTEGER NOT NULL,
+ actor TEXT NOT NULL, action TEXT NOT NULL, alert INTEGER REFERENCES alerts(id)
+);
+CREATE INDEX IF NOT EXISTS activity_source ON activity(simulated,id);

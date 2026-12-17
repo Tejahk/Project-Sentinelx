@@ -1,4 +1,4 @@
-const tabs = document.querySelectorAll('#pages button')
+const tabs = document.querySelectorAll('#pages [data-page]')
 let view = 'overview', page = 1, current = {}
 const scoped = path => path + '?simulated=' + $('source').value
 const button = (label, fn) => {
@@ -10,16 +10,18 @@ const button = (label, fn) => {
 
 function evidenceRow(e) {
   const line = node('details', '')
-  line.append(node('summary', [stamp(e.ts), '#' + e.id, e.kind, e.hostname || e.ip].join(' · ')))
+  const summary = node('summary','')
+  summary.append(node('span',stamp(e.ts)), node('small','#' + e.id),
+    node('span',[e.event_id,e.kind].filter(Boolean).join(' '),e.kind === 'failure' ? 'High' : ''),
+    node('span',e.hostname || e.ip))
+  line.append(summary)
   line.append(node('p', [e.simulated ? 'Simulated' : 'Live', e.hostname ? 'Masked source' : 'Source',
     e.ip, e.account || 'Port ' + e.port].join(' · ')))
   if (e.hostname) line.append(node('p', 'Security ' + e.event_id + ' · Record ' + e.record_id +
     ' · Logon type ' + e.logon_type + ' · ' + e.occurred + ' · Received ' + stamp(e.received)))
   for (const id of e.alerts || []) {
     line.append(button('Investigate #' + id, async () => {
-      selected = id
-      await navigate('overview')
-      $('detail').scrollIntoView()
+      await openCase(id)
     }))
   }
   return line
@@ -115,27 +117,49 @@ function criteria() {
   return filter
 }
 
-async function search(target, filters = current) {
+async function search(target, filters = current, background = false) {
+  const started = revision
   const result = await api(scoped('hunt'), 'POST', {filters, page:target})
+  if (started !== revision) return
+  if (view === 'stream') {
+    if (target > 1) setPause(true)
+    $('sync').textContent = 'Updated ' + new Date().toLocaleTimeString()
+  }
   page = target
   current = filters
   $('pageNumber').textContent = 'Events · Page ' + page
   $('prev').disabled = page === 1
   $('next').disabled = !result.more
-  $('results').replaceChildren(...result.events.map(evidenceRow))
+  const expanded = new Set([...document.querySelectorAll('#results details[open]')].map(d => d.dataset.id))
+  $('results').replaceChildren(...result.events.map(e => {
+    const row = evidenceRow(e)
+    row.dataset.id = e.id
+    row.open = background && expanded.has(String(e.id))
+    return row
+  }))
   if (!result.events.length) $('results').textContent = 'No matching events.'
 }
 
 async function navigate(target) {
   view = target
+  $('sync').textContent = ''
+  if (matchMedia('(max-width: 760px)').matches) collapse(true)
   for (const tab of tabs) {
     const active = tab.dataset.page === view
     $(tab.dataset.page).hidden = !active
     tab.classList.toggle('active', active)
-    if (active) $('heading').textContent = view === 'overview' ? 'Threat overview' : tab.textContent
+    if (active) $('heading').textContent = tab.getAttribute('aria-label')
   }
   $('demo').hidden = true
-  if (view === 'overview') return refresh()
+  if (['overview','incidents','endpoints'].includes(view)) return refresh()
+  if (view === 'audit') return loadAudit()
+  if (view === 'stream') {
+    $('hunt').hidden = false
+    $('save').hidden = $('saved').hidden = true
+    setPause(false)
+    return search(1, criteria())
+  }
+  $('saved').hidden = false
   await loadCatalog()
   if (view === 'hunt') await search(1, criteria())
 }
@@ -144,10 +168,18 @@ for (const tab of tabs) tab.onclick = action(() => navigate(tab.dataset.page))
 $('refresh').onclick = action(() => navigate(view))
 $('source').onchange = action(async () => {
   selected = null
+  queue = []
+  clearCase()
+  for (const id of ['events','alerts','health','queue','history','severity','trend','metrics']) $(id).replaceChildren()
+  $('caseSearch').value = $('caseState').value = ''
   current = {}
-  for (const id of ['query','save','indicator']) $(id).reset()
+  for (const id of ['query','save','indicator','edit']) $(id).reset()
   for (const id of ['results','saved','iocList','ruleList','techniques']) $(id).replaceChildren()
   await navigate(view)
+})
+$('query').querySelector('[type=reset]').onclick = action(async () => {
+  $('query').reset()
+  await search(1, {})
 })
 $('query').onsubmit = action(() => search(1, criteria()))
 $('prev').onclick = action(() => search(page-1))

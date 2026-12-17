@@ -35,9 +35,15 @@ The existing build and start commands apply. Back up SQLite before updating. No 
 
 | Server variable | Enables |
 |---|---|
+| `SX_GEMINI_KEY` | Optional server-side Google AI Studio API key |
+| `SX_GEMINI_MODEL` | Required with the Gemini key. Use the model ID with or without the `models/` prefix. |
 | `SX_OPENAI_KEY` | Optional OpenAI guidance via Chat Completions with gpt-4o-mini |
 | `SX_VT_KEY` | VirusTotal v3 IP analysis statistics |
 | `SX_ABUSEIPDB_KEY` | AbuseIPDB v2 confidence and 90-day report count |
+
+**Gemini setup.** In [AI Studio](https://aistudio.google.com/rate-limit), select your free-tier project and check its available quota. Choose a text model supporting JSON output and confirm [free-tier pricing](https://ai.google.dev/gemini-api/docs/pricing). In Render → Environment, set `SX_GEMINI_KEY` as a secret and `SX_GEMINI_MODEL` to that exact model ID. Keep keys out of the browser and repository. After restart, select an incident and request AI guidance. The heading identifies the responding provider.
+
+A configured Gemini key takes precedence over OpenAI. No model is assumed. Missing or invalid model settings, quota limits and provider failures retain local analysis without forwarding the request to another provider. Unset the Gemini key to use configured OpenAI guidance.
 
 **AI Copilot.** An analyst chooses an incident. The local briefing shows the stored reason, risk, technique, counts, time span and up to ten recent evidence references. Optional guidance sends a fixed public rule description only. The model produces interpretations for single and multiple sources. The server selects one locally using distinct stored source identifiers. Masking and missing addresses can affect those counts. No event records, notes, hostnames, addresses, user identifiers or incident IDs enter the prompt. AI output is advisory and never executed. Missing keys, errors and quotas leave a labelled non-AI briefing.
 

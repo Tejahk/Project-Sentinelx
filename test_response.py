@@ -16,7 +16,7 @@ class ResponseTests(unittest.TestCase):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         roles = ('ANALYST', 'VIEWER', 'COLLECTOR')
         settings = {f'SX_{role}': secrets.token_hex(32) for role in roles}
-        settings.update(SX_OPENAI_KEY='', SX_VT_KEY='', SX_ABUSEIPDB_KEY='',
+        settings.update(SX_GEMINI_KEY='', SX_GEMINI_MODEL='', SX_OPENAI_KEY='', SX_VT_KEY='', SX_ABUSEIPDB_KEY='',
                         SX_DB=str(Path(folder)/'test.db'))
         self.enterContext(patch.dict(os.environ, settings))
         self.client = create_app().test_client()
@@ -126,3 +126,47 @@ class ResponseTests(unittest.TestCase):
         self.assertEqual(self.client.patch(route+'1',headers=self.admin).status_code,200)
         self.post('events',self.event)
         self.assertFalse(pending())
+
+    def test_gemini_privacy_and_cache(self):
+        key = secrets.token_hex(32)
+        data = dict(alert=1, ai=True)
+        text = json.dumps(dict(single='Check access.', multiple='Verify sources.'))
+        candidate = {'finishReason':'STOP','content':{'parts':[{'thought':True,'text':'ignored'}, {'text':text}]}}
+        with patch.dict(os.environ, SX_GEMINI_KEY=key, SX_GEMINI_MODEL='models/gemini-test-flash',
+                        SX_OPENAI_KEY=secrets.token_hex(32)), patch('intelligence.exchange') as call:
+            call.return_value = {'candidates':[candidate]}
+            self.post('copilot', dict(alert=1,ai=False))
+            call.assert_not_called()
+            response = self.post('copilot',data)
+            self.assertFalse(key.encode() in response.data)
+            self.assertEqual(response.json['guidance']['result'],'Check access.')
+            host, path, headers, body = call.call_args.args
+            self.assertEqual(host,'generativelanguage.googleapis.com')
+            self.assertEqual(path,'/v1beta/models/gemini-test-flash:generateContent')
+            self.assertTrue(headers['x-goog-api-key'] == key)
+            for private in ('private-lab','192.0.2.77',key,'owner','LAB-01'):
+                self.assertFalse(private in json.dumps(body))
+            self.post('events',self.event | {'ip':'192.0.2.9'})
+            reply = self.post('copilot',data).json['guidance']
+            self.assertTrue(reply['cached'])
+            self.assertEqual(reply['result'],'Verify sources.')
+            self.assertEqual(call.call_count,1)
+
+    def test_gemini_failure_falls_back_without_provider_switch(self):
+        key = secrets.token_hex(32)
+        with patch.dict(os.environ,SX_GEMINI_KEY=key,SX_OPENAI_KEY=secrets.token_hex(32)),              patch('intelligence.exchange') as call:
+            for model in ('', 'gemini-model?key=bad', '../model'):
+                os.environ['SX_GEMINI_MODEL'] = model
+                self.assertIn('mitigation',self.post('copilot',dict(alert=1,ai=True)).json)
+            call.assert_not_called()
+            call.side_effect = [Quota(), TimeoutError(key), {'candidates':[]},
+                                {'candidates':[{'finishReason':'STOP','content':{'parts':[{'text':key}]}}]}]
+            for i in range(5):
+                os.environ['SX_GEMINI_MODEL'] = 'gemini-test-' + str(i)
+                response = self.post('copilot',dict(alert=1,ai=True))
+                self.assertEqual(response.status_code,200)
+                self.assertFalse(key.encode() in response.data)
+                self.assertNotIn('result',response.json['guidance'])
+                self.assertTrue(response.json['mitigation'])
+            self.assertEqual(call.call_count,4)
+            self.assertTrue(all(c.args[0]=='generativelanguage.googleapis.com' for c in call.call_args_list))

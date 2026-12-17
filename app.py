@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException
 from detection import ingest
 import telemetry
 import hunting
+import recovery
 
 
 def create_app():
@@ -46,6 +47,9 @@ def create_app():
     def authorize():
         if request.path.startswith('/api/'):
             header = request.headers.get('Authorization', '').encode()
+            if request.endpoint == 'recovery':
+                # This endpoint checks its own dedicated operator credential.
+                return
             if request.endpoint == 'windows' and request.method == 'POST':
                 if not header.startswith(b'Bearer ') or len(header) != 71:
                     abort(401)
@@ -160,5 +164,6 @@ def create_app():
         notes = conn.execute('SELECT * FROM notes WHERE alert=? ORDER BY id DESC', (aid,))
         return dict(**row, evidence=hunting.timeline(conn, aid), notes=list(map(dict, notes)))
 
+    recovery.install(app, db, path, keys)
     hunting.install(app, db, payload)
     return app

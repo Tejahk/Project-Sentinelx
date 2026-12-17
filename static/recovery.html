@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel X · Database recovery</title>
+<link rel="stylesheet" href="/assets/style.css">
+<main>
+<h1>Database recovery</h1>
+<p>Pause collectors and other writes. Use a trusted browser over HTTPS. Keep the backup password in a password manager separate from the file.</p>
+<section>
+<label>Recovery operator token<input id="operator" type="password" autocomplete="off"></label>
+<label>Backup password (at least 20 characters)<input id="password" type="password" autocomplete="off"></label>
+<button id="backup" class="primary">Download encrypted backup</button>
+<p id="result" role="status"></p>
+</section>
+<section>
+<h2>Replace the entire database</h2>
+<p>First download a fresh safety copy using the same password as the target backup. Select both files below. Restoring replaces all streams and collector registrations.</p>
+<label>Current safety copy<input id="current" type="file" accept=".sx"></label>
+<label>Backup to restore<input id="target" type="file" accept=".sx"></label>
+<button id="restore">Verify files and restore</button>
+</section>
+</main>
+<script src="/assets/recovery.js"></script>
+</html>

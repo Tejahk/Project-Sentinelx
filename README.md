@@ -195,3 +195,19 @@ sudo systemctl restart sentinel
 ```
 
 Confirm directory mode 700 and owner sentinel. Confirm the same record and registration survive restart and the next normal redeploy or reboot. Check the provider's disk lifecycle separately. A restart alone cannot establish durability across instance replacement. Keep off-host backups.
+
+## SQLite backup and restore
+
+Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
+
+- `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and matching database schema. Changing it invalidates old backups.
+
+Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
+
+1. Enter the operator token and a separate high-entropy backup password of at least 20 characters. Download the encrypted .sx file. Verify the download and retain the password separately. Test restoration in an isolated environment before relying on it.
+2. To restore, pause collectors and all other writers. First download a new safety copy with the same password as the target. Select that current copy and the older target file, re-enter the token and password and confirm replacement. A changed database returns HTTP 409. Take another safety copy before retrying.
+3. After commit, verify both streams, incidents and device registrations. An older backup can reactivate a revoked device. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
+4. Failed transactions roll back automatically. To undo a completed restore, download the now-current state and use it as the guard with the previous safety copy as the target. If the connection dropped, check the database before retrying.
+
+The snapshot limit is 16 MiB including SQLite pages. The restore request permits an additional 32 bytes for authentication. Existing API limits are unchanged. Free Render storage remains ephemeral. A first deploy or environment change can discard the old database before recovery is enabled. This feature cannot rescue records already lost.

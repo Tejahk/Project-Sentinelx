@@ -54,6 +54,18 @@ def snapshot(conn, expected, key):
         return hmac.digest(key, PREFIX + image, 'sha256') + image
 
 
+def recovered_collectors(rows, current_keys, owners):
+    for row in rows:
+        host, digest = row[:2]
+        if host in current_keys and current_keys[host] != digest:
+            # A historical heartbeat cannot verify the credential retained here.
+            yield (host, current_keys[host], None, 'pending', *row[4:])
+        elif owners.get(digest, host) != host:
+            abort(409)
+        else:
+            yield row
+
+
 def restore(conn, path, expected, key, data, guard):
     tag, image = data[:32], data[32:]
     if not hmac.compare_digest(tag, hmac.digest(key, PREFIX + image, 'sha256')):
@@ -79,11 +91,16 @@ def restore(conn, path, expected, key, data, guard):
                     current = snapshot(reader, expected, key)
             if not hmac.compare_digest(current[:32].hex(), guard):
                 abort(409)
+            # Recover evidence without rolling back existing device credentials.
+            current_keys = {r[0]: r[1] for r in conn.execute('SELECT hostname,digest FROM collectors')}
+            owners = {digest: host for host, digest in current_keys.items()}
             for table in reversed(TABLES):
                 conn.execute(f'DELETE FROM {table}')
             for table in tables:
                 rows = source.execute(f'SELECT * FROM {table}')
                 params = ','.join('?' for _ in rows.description)
+                if table == 'collectors':
+                    rows = recovered_collectors(rows, current_keys, owners)
                 conn.executemany(f'INSERT INTO {table} VALUES({params})', rows)
             conn.execute("UPDATE deliveries SET state='Skipped' WHERE state IN ('Queued','Sending')")
             # A pending approval must never be replayed from a restored snapshot.

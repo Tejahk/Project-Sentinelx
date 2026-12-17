@@ -280,7 +280,7 @@ Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forw
 
 1. Enter the operator token and a separate high-entropy backup password of at least 20 characters. Download the encrypted .sx file. Verify the download and retain the password separately. Test restoration in an isolated environment before relying on it.
 2. To restore, pause collectors and all other writers. First download a new safety copy with the same password as the target. Select that current copy and the older target file, re-enter the token and password and confirm replacement. A changed database returns HTTP 409. Take another safety copy before retrying.
-3. After commit, verify both streams, incidents and device registrations. An older backup can reactivate a revoked device. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
+3. After commit, verify both streams, incidents and device registrations. Matching hostnames keep their current credential across restores. Hosts absent from the destination recover their backed-up credential, which may be stale or revoked. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
 4. Failed transactions roll back automatically. To undo a completed restore, download the now-current state and use it as the guard with the previous safety copy as the target. If the connection dropped, check the database before retrying.
 
 The snapshot limit is 16 MiB including SQLite pages. The restore request permits an additional 32 bytes for authentication. Existing API limits are unchanged. Free Render storage remains ephemeral. A first deploy or environment change can discard the old database before recovery is enabled. This feature cannot rescue records already lost.
@@ -289,7 +289,7 @@ The snapshot limit is 16 MiB including SQLite pages. The restore request permits
 
 Use an authorized Windows workstation, the reviewed collector from the deployed release and a private interactive PowerShell console. Stop the old collector first. Do not put credentials in commands, environment variables or screenshots.
 
-**Diagnose first.** In Live → System health, look for TEJA. During collection, application HTTP 401 means the Authorization bearer is malformed, missing or its SHA-256 digest does not match a registered device. An authenticated hostname mismatch returns 400. Registration uses a separate operator credential. A restore can reinstate a previous digest. Check the origin and original device secret first. A 401 generated upstream may require checking that the proxy forwards Authorization.
+**Diagnose first.** In Live → System health, look for TEJA. During collection, application HTTP 401 means the Authorization bearer is malformed, missing or its SHA-256 digest does not match a registered device. An authenticated hostname mismatch returns 400. Registration uses a separate operator credential. A restore to an empty database can reinstate a previous digest. Check the origin and original device secret first. A 401 generated upstream may require checking that the proxy forwards Authorization.
 
 ```powershell
 $Origin = 'https://project-sentinelx.onrender.com'
@@ -306,7 +306,7 @@ If TEJA is **missing**, verify the intended database and restore first if necess
 py -3.12 .\collector.py $Origin --rotate TEJA
 ```
 
-Enter the new device secret twice, then the named admin username and password. The collector signs out its temporary session. Only named admins can rotate. This immediately replaces the digest and resets heartbeat status. Accepted counts and earlier events remain. New pseudonyms differ because the masking key changes. After rotation, take another backup. Restoring a pre-rotation backup can reactivate the old secret.
+Enter the new device secret twice, then the named admin username and password. The collector signs out its temporary session. Only named admins can rotate. This immediately replaces the digest and resets heartbeat status. Accepted counts and earlier events remain. New pseudonyms differ because the masking key changes. After rotation, take another backup. When restoring to an empty instance use the latest post-rotation backup. An older snapshot can reactivate the old secret on a fresh host.
 
 On TEJA, retain the original Windows profile and cursors. Run the following in the collector folder and enter only the new device secret.
 

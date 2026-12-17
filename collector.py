@@ -267,11 +267,12 @@ def main():
         parser.error('Invalid enrolled hostname')
     token = hidden_input('Dedicated device secret (64 lowercase hex characters): ')
     # Remove only boundary artifacts from clipboard copies.
-    token = token.strip(' \t\r\n\ufeff\u200b\xa0')
+    boundary = ' \t\r\n\ufeff\u200b\xa0'
+    token = token.strip(boundary)
     if not re.fullmatch('[a-f0-9]{64}', token):
         parser.error('Invalid device secret format')
     if args.rotate:
-        if hidden_input('Confirm new device secret: ').strip() != token:
+        if hidden_input('Confirm new device secret: ').strip(boundary) != token:
             parser.error('Secrets do not match')
         print(f'Replace the credential for {host} on {origin.netloc}. The old secret will stop working.')
         username = input('Named admin username: ').strip()

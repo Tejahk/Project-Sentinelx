@@ -208,6 +208,16 @@ class Operations(unittest.TestCase):
         self.assertEqual(self.client.post(route,headers=self.admin,json=body(new)).status_code,404)
         self.assertEqual(self.client.post('/api/collectors',headers=self.admin,json=body(old)).status_code,201)
         self.assertEqual(batch(old).json['accepted'],1)
+        def backup():
+            return self.client.post('/api/recovery/backup',headers=self.operator).data
+        before = backup()
+        with patch.dict(os.environ, SX_NAMED_ONLY='0'):
+            mixed = create_app().test_client()
+            shared = {'Authorization':'Bearer '+os.environ['SX_ANALYST']}
+            self.assertEqual(mixed.post(route,headers=shared,json=body(new)).status_code,403)
+        for secret in (old,os.environ['SX_BACKUP_TOKEN']):
+            self.assertEqual(self.client.post(route,headers={'Authorization':'Bearer '+secret},
+                                              json=body(new)).status_code,401)
         self.assertEqual(batch(new).status_code,401)
         self.assertEqual(self.client.post('/api/collectors',headers=self.admin,json=body(new)).status_code,409)
         for header in [self.viewer,self.analyst,{'Authorization':'Bearer '+os.environ['SX_COLLECTOR']}]:
@@ -226,6 +236,13 @@ class Operations(unittest.TestCase):
         self.assertIn('rotated',audit[0]['action'])
         for value in (old,new,body(new)['digest']):
             self.assertFalse(value in str([audit,data]))
+
+        guard = backup()[:32].hex()
+        result = self.client.post('/api/recovery/restore',data=before,content_type='application/octet-stream',
+                                  headers=self.operator | {'X-Snapshot-Guard':guard})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(batch(old).status_code,401)
+        self.assertEqual(batch(new).json['duplicates'],1)
 
     def test_named_soar_approval_audit(self):
         self.seed()

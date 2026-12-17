@@ -10,11 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
+from test_support import isolate
 import recovery
 
 
 class Recovery(unittest.TestCase):
     def setUp(self):
+        isolate(self, sqlite_only=True)
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.path = str(Path(folder) / 'database.db')
         keys = {k: secrets.token_hex(32) for k in
@@ -152,7 +154,7 @@ class Recovery(unittest.TestCase):
                 (1,1,'triage','test','test',1,NULL,'Pending'),
                 (2,1,'triage','test','test',1,2,'Executed')""")
         full = self.backup()
-        for table in ('playbook_runs','notifications'):
+        for table in reversed(recovery.TABLES[len(recovery.PHASE3):]):
             self.db.execute(f'DROP TABLE {table}')
         old = recovery.snapshot(self.db, recovery.schema(self.db),
                                 bytes.fromhex(os.environ['SX_BACKUP_KEY']))
@@ -180,3 +182,21 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT state FROM playbook_runs WHERE id=?',
                                          (new,)).fetchone()[0], 'Pending')
         self.assertEqual(submit(run=new, decision='approve').status_code, 200)
+
+    def test_signed_phase_four_migration(self):
+        self.seed()
+        with self.db:
+            self.db.execute("INSERT INTO notifications VALUES(1,1,NULL)")
+            for table in reversed(recovery.TABLES[len(recovery.PHASE4):]):
+                self.db.execute(f'DROP TABLE {table}')
+        old = recovery.snapshot(self.db, recovery.schema(self.db),
+                                bytes.fromhex(os.environ['SX_BACKUP_KEY']))
+        self.client = create_app().test_client()
+        with self.db:
+            self.db.execute("INSERT INTO deliveries VALUES(1,'Webhook','Queued')")
+        full = self.backup()
+        self.assertEqual(self.restore(full, full).status_code,200)
+        self.assertEqual(self.db.execute('SELECT state FROM deliveries').fetchone()[0],'Skipped')
+        self.assertEqual(self.restore(old, self.backup()).status_code,200)
+        self.assertEqual(self.db.execute('SELECT alert FROM notifications').fetchone()[0],1)
+        self.assertFalse(self.db.execute('SELECT * FROM deliveries').fetchall())

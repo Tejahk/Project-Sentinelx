@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id)
-let token, selected, role, revision = 0, polling = false
+let named = false, admin = false, selected, token, role, revision = 0, polling = false
 const stamp = ts => new Date(ts * 1000).toLocaleString()
 function node(tag, text, cls = '') {
   const n = document.createElement(tag)
@@ -9,13 +9,14 @@ function node(tag, text, cls = '') {
 }
 async function api(path, method = 'GET', body) {
   const response = await fetch('/api/' + path, {
-    method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+    method, headers: {...(token ? {Authorization: 'Bearer ' + token} : {}), 'Content-Type': 'application/json'},
     body: JSON.stringify(body)
   })
+  if (response.status === 401 && named && path !== 'login') location.reload()
   if (!response.ok) throw Error(({400:'Check fields and linked alert IDs in this stream.',
-    401:'Invalid token',403:'Permission denied',409:'Already exists or changed. Refresh and retry.'})[response.status]
+    401:'Invalid credentials',429:'Too many requests. Wait one minute.',403:'Permission denied',409:'Already exists or changed. Refresh and retry.'})[response.status]
     || 'Request failed · ' + response.status)
-  return response.json()
+  return path.includes('/report?format=') ? response.blob() : response.json()
 }
 function action(fn) {
   return async event => {
@@ -38,7 +39,7 @@ async function inspect(alert) {
   const item = await api('incidents/' + alert.id)
   if (started !== revision || String(item.simulated) !== $('source').value) return
   selected = item.id
-  $('report').hidden = role !== 'analyst'
+  $('exports').hidden = $('report').hidden = role !== 'analyst'
   $('priority').value = item.priority
   $('links').value = item.links.map(a => a.id).join(', ')
   relationships(item)
@@ -46,6 +47,8 @@ async function inspect(alert) {
   $('detail').replaceChildren(node('b', '#' + selected + ' · ' + item.rule),
     node('p', item.reason), node('small', alert.ip + ' · ' + stamp(alert.ts)),
     node('p', item.priority + ' · ' + item.status + ' · ' + (item.owner || 'Unassigned')))
+  $('detail').append(node('p',item.due ? 'SLA · ' + item.sla + ' · Due ' + stamp(item.due) : 'SLA · No detection timestamp', item.sla === 'Breached' ? 'High' : ''))
+  $('escalate').hidden = item.status === 'Resolved' || item.priority === 'P1'
   $('owner').value = item.owner
   $('status').value = item.status
   $('note').value = ''
@@ -59,8 +62,13 @@ async function refresh(background = false) {
   if (requestRevision !== revision) return
   renderEndpoints(data.collectors)
   $('sync').textContent = 'Updated ' + new Date().toLocaleTimeString()
-  role = data.role
-  $('identity').textContent = role
+  admin = data.role === 'admin'
+  role = admin ? 'analyst' : data.role
+  $('identity').textContent = [data.username,data.role].filter(Boolean).join(' · ')
+  $('owners').replaceChildren(...data.owners.map(name => new Option(name,name)))
+  timing(data)
+  if (view === 'endpoints') await services(data.accounts, requestRevision)
+  if (requestRevision !== revision) return
   $('collapse').hidden = false
   document.body.classList.add('signed')
   queue = data.alerts
@@ -96,17 +104,32 @@ function filterQueue() {
     const title = node('span', '#' + a.id + ' · ' + a.rule)
     if (a.risk) title.append(node('small', ' · Risk ' + a.risk + ' · ×' + a.hits))
     title.append(node('br',''), node('small', a.ip + ' · ' + stamp(a.ts)))
-    row.append(node('b', a.severity, a.severity), title, node('small', a.priority + ' · ' + a.status))
+    row.append(node('b', a.severity, a.severity), title, node('small', a.priority + ' · ' + a.status + (a.sla === 'Breached' ? ' · Overdue' : '')))
     row.onclick = action(() => inspect(a))
     $('alerts').append(row)
   }
 }
 $('login').onsubmit = action(async () => {
-  token = $('token').value.trim()
+  const username = $('username').value.trim()
+  const password = $('token').value
   $('token').value = ''
+  token = ''
+  named = !!username
+  if (named) {
+    const session = await api('login','POST',{username,password})
+    token = session.token
+    setTimeout(() => location.reload(), session.expires_in*1000)
+  } else token = password.trim()
   await refresh()
 })
-$('exit').onclick = () => location.reload()
+$('exit').onclick = async () => {
+  try { if (named) await api('logout','POST') } finally { location.reload() }
+}
+$('escalate').onclick = () => {
+  $('priority').value = 'P1'
+  $('status').value = 'Investigating'
+  $('note').focus()
+}
 
 $('edit').onsubmit = action(async () => {
   await api('incidents/' + selected, 'PATCH', {

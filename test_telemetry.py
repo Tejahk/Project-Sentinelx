@@ -7,11 +7,13 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
+from test_support import isolate
 from collector import deliver, redact
 
 
 class Windows(unittest.TestCase):
     def setUp(self):
+        isolate(self)
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.keys = {role: secrets.token_hex(32) for role in ('ANALYST', 'VIEWER', 'COLLECTOR')}
         self.enterContext(patch.dict(os.environ, {'SX_' + k: v for k, v in self.keys.items()},

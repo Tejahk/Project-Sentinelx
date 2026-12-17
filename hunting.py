@@ -64,8 +64,9 @@ def hunt(conn, sim, data):
             params.append(f[field])
     if f.get('q'):
         columns = ('e.ip', 'e.account', 'w.hostname', 'w.record_id', 'e.port', 'e.id')
-        where.append('(' + ' OR '.join(f'instr(lower({c}),?)' for c in columns) + ')')
-        params.extend([f['q'].lower()] * len(columns))
+        where.append('(' + ' OR '.join(f"lower(CAST({c} AS TEXT)) LIKE ? ESCAPE '!'" for c in columns) + ')')
+        term = f['q'].lower().replace('%','!%').replace('_','!_')
+        params.extend(['%' + term + '%'] * len(columns))
     if f.get('ioc'):
         where.append("""EXISTS (SELECT 1 FROM indicators i WHERE i.simulated=e.simulated
             AND ((i.field='ip' AND i.value=e.ip) OR (i.field='account' AND i.value=e.account)))""")
@@ -100,7 +101,7 @@ def change(conn, sim, section, data):
             elif section == 'rules' and set(data) == {'name', 'threshold', 'seconds'}:
                 if data['name'] not in [r['name'] for r in configured(conn, sim)]:
                     abort(400)
-                conn.execute('INSERT OR REPLACE INTO rule_settings VALUES(?,?,?,?)',
+                conn.execute('INSERT INTO rule_settings VALUES(?,?,?,?) ON CONFLICT(simulated,rule) DO UPDATE SET threshold=excluded.threshold,seconds=excluded.seconds',
                              (sim, data['name'], number(data['threshold'], 100, 2), number(data['seconds'], 86400)))
             elif section == 'searches' and set(data) == {'name', 'filters'}:
                 name = data['name']

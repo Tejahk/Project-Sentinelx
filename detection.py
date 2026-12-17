@@ -4,6 +4,8 @@ import ipaddress
 import re
 import time
 
+from dispatch import enqueue
+
 
 def normalize(data):
     kind = data.get('kind')
@@ -38,8 +40,9 @@ def ingest(db, data):
 def store_event(db, normalized, now):
     # Caller owns the transaction. Windows replays use event time.
     sim, kind, ip, account, port = normalized
-    event = db.execute('INSERT INTO events VALUES(NULL,?,?,?,?,?,?)',
-                       (now, sim, kind, ip, account, port)).lastrowid
+    sim = int(sim)
+    event = db.execute('INSERT INTO events(ts,simulated,kind,ip,account,port) VALUES(?,?,?,?,?,?) RETURNING id',
+                       (now, sim, kind, ip, account, port)).fetchone()[0]
     matches = []
     values = dict(account=account, ip=ip, port=port)
     for rule in configured(db, sim):
@@ -87,13 +90,19 @@ def store_event(db, normalized, now):
         else:
             severity = 'High' if rule['weight'] >= 65 else 'Medium'
             aid = db.execute("""INSERT INTO alerts(event,rule,severity,reason,updated)
-                VALUES(?,?,?,?,?)""", (event, name, severity, reason, now)).lastrowid
+                VALUES(?,?,?,?,?) RETURNING id""", (event, name, severity, reason, now)).fetchone()[0]
             db.execute("""INSERT INTO findings(alert,simulated,rule,subject,last_ts,risk,technique)
                           VALUES(?,?,?,?,?,?,?)""", (aid, sim, name, subject, now, risk, rule['technique']))
+            detected = int(time.time())
+            first = db.execute('SELECT MIN(ts) FROM events WHERE id IN (' +
+                               ','.join('?' for _ in ids) + ')', ids).fetchone()[0]
+            db.execute('INSERT INTO incident_clock VALUES(?,?,?,NULL)', (aid, detected, first))
             if severity == 'High':
                 db.execute('INSERT INTO notifications(alert,created) VALUES(?,?)', (aid, int(time.time())))
+                if not sim:
+                    enqueue(db, aid)
             created.append(name)
-        db.executemany('INSERT OR IGNORE INTO evidence VALUES(?,?)',
+        db.executemany('INSERT INTO evidence VALUES(?,?) ON CONFLICT DO NOTHING',
                        [(aid, i) for i in set(ids + [event])])
     return {'event': event, 'rules': created}
 

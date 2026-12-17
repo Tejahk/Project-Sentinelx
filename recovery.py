@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import time
 
 from flask import Response, abort, request
 
@@ -13,7 +14,8 @@ from flask import Response, abort, request
 LEGACY = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
           'rule_settings', 'findings', 'evidence', 'indicators', 'searches')
 PHASE3 = LEGACY + ('case_priority', 'case_links', 'activity')
-TABLES = PHASE3 + ('playbook_runs', 'notifications')
+PHASE4 = PHASE3 + ('playbook_runs', 'notifications')
+TABLES = PHASE4 + ("incident_clock", "deliveries")
 LIMIT = 16 * 1024 * 1024
 PREFIX = b'SentinelX-SQLite-v1\0'
 
@@ -35,6 +37,10 @@ def snapshot(conn, expected, key):
             if pages * page_size > LIMIT:
                 abort(413)
 
+        if hasattr(conn, 'snapshot_into'):
+            copy.executescript(Path(__file__).with_name('schema.sql').read_text())
+            conn.snapshot_into(copy, TABLES, LIMIT)
+            return snapshot(copy, expected, key)
         page_size = conn.execute('PRAGMA page_size').fetchone()[0]
         conn.backup(copy, pages=128, progress=limit_size)
         validate(copy, expected)
@@ -56,17 +62,21 @@ def restore(conn, path, expected, key, data, guard):
         source.deserialize(image)
         source.execute('PRAGMA trusted_schema=OFF')
         source.execute('PRAGMA query_only=ON')
-        # Only the exact signed layouts from releases 2, 3 and 4.
+        # Only the exact signed layouts from releases 2 through 5.
         layout = schema(source)
-        tables = next((version for version in (LEGACY, PHASE3)
+        tables = next((version for version in (LEGACY, PHASE3, PHASE4)
                        if layout == [r for r in expected if r[2] in version]), TABLES)
         validate(source, [r for r in expected if r[2] in tables])
         with conn:
             conn.execute('BEGIN IMMEDIATE')
             # Block writers before comparing the safety copy. A separate reader
             # avoids calling SQLite backup on a connection holding a write lock.
-            with closing(sqlite3.connect(path)) as reader:
-                current = snapshot(reader, expected, key)
+            if hasattr(conn, 'snapshot_into'):
+                conn.execute('LOCK TABLE ' + ','.join(TABLES) + ' IN EXCLUSIVE MODE')
+                current = snapshot(conn, expected, key)
+            else:
+                with closing(sqlite3.connect(path)) as reader:
+                    current = snapshot(reader, expected, key)
             if not hmac.compare_digest(current[:32].hex(), guard):
                 abort(409)
             for table in reversed(TABLES):
@@ -75,9 +85,13 @@ def restore(conn, path, expected, key, data, guard):
                 rows = source.execute(f'SELECT * FROM {table}')
                 params = ','.join('?' for _ in rows.description)
                 conn.executemany(f'INSERT INTO {table} VALUES({params})', rows)
+            conn.execute("UPDATE deliveries SET state='Skipped' WHERE state IN ('Queued','Sending')")
             # A pending approval must never be replayed from a restored snapshot.
-            conn.execute("UPDATE playbook_runs SET state='Expired', finished=unixepoch() WHERE state='Pending'")
-            validate(conn, expected)
+            conn.execute("UPDATE playbook_runs SET state='Expired', finished=? WHERE state='Pending'", (int(time.time()),))
+            if hasattr(conn, 'reset_identities'):
+                conn.reset_identities()
+            else:
+                validate(conn, expected)
 
 
 def install(app, db, path, roles):
@@ -106,6 +120,8 @@ def install(app, db, path, roles):
             abort(403)
         try:
             if operation == 'backup':
+                if hasattr(db(), 'snapshot_into'):
+                    db().execute('BEGIN')
                 return Response(snapshot(db(), expected, key), mimetype='application/octet-stream')
             if operation != 'restore':
                 abort(404)

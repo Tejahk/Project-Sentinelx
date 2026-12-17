@@ -136,3 +136,14 @@ summary span,summary small{margin-right:8px}
 .run{padding:16px 0;border-top:1px solid var(--line);margin-top:12px}
 #desk .controls label{min-width:0}
 #desk :is(#copilot,#intel,#soar) p{max-width:86ch}
+#arrivals svg{width:100%;max-height:96px;display:block}
+.performance{margin-bottom:14px}
+#timing{align-items:center;gap:14px;flex-wrap:wrap}
+#heatmap{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:16px 0}
+#heatmap details{border:1px solid #35455e;background:#172539;padding:14px;border-radius:8px}
+#heatmap .warm{background:#154337;border-color:#277260}
+#heatmap .hot{background:#593922;border-color:#ae713b}
+#heatmap summary{display:block;cursor:pointer}
+#endpoints h2:not(:first-child),#administration{margin-top:24px}
+#exports[hidden]{display:none}
+#notes .controls{margin:10px 0}

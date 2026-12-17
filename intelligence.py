@@ -18,6 +18,7 @@ class Providers:
     def __init__(self):
         self.lock = threading.Lock()
         self.cache = {}
+        self.last = {}
         self.calls = {name: deque() for name in ('VirusTotal', 'AbuseIPDB', 'OpenAI', 'Gemini')}
 
     def fetch(self, provider, key, cache_key, load):
@@ -59,6 +60,7 @@ class Providers:
         with self.lock:
             if len(self.cache) >= 256:
                 self.cache.pop(next(iter(self.cache)))
+            self.last[provider] = result['status']
             self.cache[identity] = (now + ttl, result)
         return dict(result, cached=False)
 

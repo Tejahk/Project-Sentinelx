@@ -8,11 +8,13 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
+from test_support import isolate
 from intelligence import Providers, Quota
 
 
 class ResponseTests(unittest.TestCase):
     def setUp(self):
+        isolate(self)
         folder = self.enterContext(tempfile.TemporaryDirectory())
         roles = ('ANALYST', 'VIEWER', 'COLLECTOR')
         settings = {f'SX_{role}': secrets.token_hex(32) for role in roles}

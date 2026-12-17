@@ -78,3 +78,12 @@ CREATE TABLE IF NOT EXISTS notifications(
  alert INTEGER PRIMARY KEY REFERENCES alerts(id), created INTEGER NOT NULL,
  acknowledged INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS incident_clock(
+ alert INTEGER PRIMARY KEY REFERENCES alerts(id), detected INTEGER NOT NULL,
+ first_event INTEGER NOT NULL, resolved INTEGER
+);
+CREATE TABLE IF NOT EXISTS deliveries(
+ alert INTEGER NOT NULL REFERENCES notifications(alert), channel TEXT NOT NULL,
+ state TEXT NOT NULL, PRIMARY KEY(alert,channel)
+);

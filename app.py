@@ -9,6 +9,9 @@ from flask import Flask, abort, g, request
 from werkzeug.exceptions import HTTPException
 
 from detection import ingest
+import accounts
+import dispatch
+import reports
 import telemetry
 import hunting
 import recovery
@@ -30,8 +33,14 @@ def create_app():
     if Path(path).resolve().is_relative_to(Path(app.static_folder).resolve()):
         raise RuntimeError('SX_DB must be outside the public static directory')
 
+    url = os.getenv('SX_POSTGRES_URL')
+
     def db():
         if 'db' not in g:
+            if url:
+                from postgres import Database
+                g.db = Database(url)
+                return g.db
             g.db = sqlite3.connect(path)
             g.db.row_factory = sqlite3.Row
             g.db.execute('PRAGMA foreign_keys=ON')
@@ -45,27 +54,64 @@ def create_app():
     with app.app_context():
         db().executescript(Path(__file__).with_name('schema.sql').read_text())
 
+    access = accounts.Access()
+
+    @app.post('/api/login')
+    def login():
+        return access.login(payload())
+
+    @app.post('/api/logout')
+    def logout():
+        access.revoke()
+        return {'ok': True}
+
+    @app.post('/api/revoke')
+    def revoke():
+        name = payload().get('username')
+        if not isinstance(name, str) or name not in access.users:
+            abort(400)
+        with db() as conn:
+            workspace.audit(conn, hunting.source(), 'Revoked sessions · ' + name)
+        access.revoke(name)
+        return {'ok': True}
+
     @app.before_request
     def authorize():
         if request.path.startswith('/api/'):
             header = request.headers.get('Authorization', '').encode()
+            if request.endpoint == 'login':
+                if not request.is_secure and not (request.remote_addr in ('127.0.0.1','::1')
+                        and request.host.split(':')[0] in ('localhost','127.0.0.1')):
+                    abort(403)
+                return
             if request.endpoint == 'recovery':
                 # This endpoint checks its own dedicated operator credential.
                 return
             if request.endpoint == 'windows' and request.method == 'POST':
                 if not header.startswith(b'Bearer ') or len(header) != 71:
+                    access.limit(('invalid',request.remote_addr), 30)
                     abort(401)
                 digest = hashlib.sha256(header[7:]).hexdigest()
                 device = db().execute('SELECT hostname FROM collectors WHERE digest=?', (digest,)).fetchone()
                 if not device:
+                    access.limit(('invalid',request.remote_addr), 30)
                     abort(401)
+                access.limit(('device', digest), 180)
                 g.hostname = device[0]
                 return
             g.role = next((role for role, key in keys.items()
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
-            if not g.role:
-                abort(401)
-            if (request.endpoint in ('register', 'report') or
+            access.identify(header)
+            if request.endpoint == 'revoke' or ('username' in g and (
+                    request.endpoint == 'register' or (request.endpoint == 'update_settings'
+                    and request.view_args['section'] == 'rules'))):
+                if g.role != 'admin':
+                    abort(403)
+            if g.role == 'admin':
+                return
+            if request.endpoint == 'logout':
+                allowed = ('viewer','analyst')
+            elif (request.endpoint in ('register', 'report') or
                     (request.blueprint == 'response' and request.method != 'GET')):
                 allowed = ('analyst',)
             elif request.endpoint == 'search_events':
@@ -88,6 +134,10 @@ def create_app():
             'Referrer-Policy': 'no-referrer'
         })
         return response
+
+    @app.errorhandler(sqlite3.OperationalError)
+    def database_error(exc):
+        return {'error': 'Database unavailable'}, 503
 
     @app.errorhandler(HTTPException)
     def error(exc):
@@ -123,21 +173,46 @@ def create_app():
         sim = request.args.get('simulated', '1')
         if sim not in ('0', '1'):
             abort(400)
+        sim = int(sim)
         conn = db()
         conn.execute('BEGIN')
         events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
             w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
             WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
-        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,n.created AS notification,
+        alerts = conn.execute('''SELECT a.*, c.detected,c.first_event,c.resolved, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,n.created AS notification,
             COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
             FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
             LEFT JOIN notifications n ON n.alert=a.id AND n.acknowledged IS NULL
-            LEFT JOIN case_priority p ON p.alert=a.id WHERE e.simulated=?
+            LEFT JOIN incident_clock c ON c.alert=a.id LEFT JOIN case_priority p ON p.alert=a.id WHERE e.simulated=?
             ORDER BY a.status='Resolved', a.id DESC''', (sim,))
         collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
-            COALESCE(seen>=?,0) AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
-        return dict(trend=workspace.trend(conn, sim), collectors=list(map(dict, collectors)) if sim == '0' else [], role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
+            CASE WHEN seen>=? THEN 1 ELSE 0 END AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
+        cases = list(map(dict, alerts))
+        for case in cases:
+            workspace.sla(case)
+        return dict(trend=workspace.trend(conn, sim), metrics=workspace.metrics(cases),
+                    username=g.get('username'), accounts={k:v['role'] for k,v in access.users.items()}
+                    if g.role == 'admin' else {},
+                    owners=[k for k,v in access.users.items() if v['role'] != 'viewer']
+                    if 'username' in g and g.role != 'viewer' else [],
+                    collectors=list(map(dict, collectors)) if sim == 0 else [],
+                    role=g.role, events=list(map(dict, events)), alerts=cases,
                     total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
+
+    @app.get('/api/health')
+    def health():
+        conn = db()
+        conn.execute('SELECT 1').fetchone()
+        providers = app.extensions['providers']
+        with providers.lock:
+            states = {name: providers.last.get(name, 'No requests' if os.getenv('SX_' + key + '_KEY')
+                      else 'Not configured') for name,key in [('Gemini','GEMINI'), ('OpenAI','OPENAI'),
+                      ('VirusTotal','VT'), ('AbuseIPDB','ABUSEIPDB')]}
+        delivery = []
+        if not hunting.source():
+            delivery = list(map(dict,conn.execute('SELECT channel,state,count(*) AS total FROM deliveries GROUP BY channel,state')))
+        return dict(database='PostgreSQL' if url else 'SQLite', providers=states, deliveries=delivery,
+                    channels=list(dispatch.channels()))
 
     @app.get('/api/activity')
     def activity():
@@ -153,7 +228,12 @@ def create_app():
         with conn:
             conn.execute('BEGIN IMMEDIATE')
             item = case_details(conn, aid)
-            workspace.audit(conn, item['simulated'], 'Incident report exported', aid)
+            fmt = request.args.get('format','json')
+            if fmt not in ('json','csv','pdf'):
+                abort(400)
+            workspace.audit(conn, item['simulated'], 'Incident report exported · ' + fmt, aid)
+        if fmt != 'json':
+            return reports.export(item, fmt)
         return item
 
     @app.route('/api/incidents/<int:aid>', methods=['GET', 'PATCH'])
@@ -168,33 +248,43 @@ def create_app():
             status, owner, note = (data[k] for k in ('status', 'owner', 'note'))
             if status not in ('Open', 'Investigating', 'Resolved'):
                 abort(400)
-            if any(not isinstance(s, str) or not s.strip() or len(s) > limit or
+            if any(not isinstance(s, str) or not s.strip() or '\x00' in s or len(s) > limit or
                    any(0xd800 <= ord(c) <= 0xdfff for c in s)
                    for s, limit in [(owner, 64), (note, 1000)]):
+                abort(400)
+            if 'username' in g and access.users.get(owner.strip(),{}).get('role') not in ('admin','analyst'):
                 abort(400)
             now = int(time.time())
             with conn:
                 conn.execute('BEGIN IMMEDIATE')
                 workspace.update(conn, aid, data)
+                if status == 'Resolved':
+                    conn.execute('UPDATE incident_clock SET resolved=COALESCE(resolved,?) WHERE alert=?',(now,aid))
+                else:
+                    conn.execute('UPDATE incident_clock SET resolved=NULL WHERE alert=?',(aid,))
                 conn.execute('UPDATE alerts SET status=?,owner=?,updated=? WHERE id=?',
                              (status, owner.strip(), now, aid))
-                conn.execute('INSERT INTO notes VALUES(NULL,?,?,?)',
+                conn.execute('INSERT INTO notes(alert,ts,body) VALUES(?,?,?)',
                              (aid, now, f'{status} · {owner.strip()} — {note.strip()}'))
         conn.execute('BEGIN')
         return case_details(conn, aid)
 
     def case_details(conn, aid):
-        row = conn.execute('''SELECT a.*,e.simulated,f.risk,f.technique,f.hits,
+        row = conn.execute('''SELECT a.*,c.detected,c.first_event,c.resolved,e.simulated,f.risk,f.technique,f.hits,
             COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
             FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
-            LEFT JOIN case_priority p ON p.alert=a.id WHERE a.id=?''', (aid,)).fetchone()
+            LEFT JOIN incident_clock c ON c.alert=a.id LEFT JOIN case_priority p ON p.alert=a.id WHERE a.id=?''', (aid,)).fetchone()
         if not row:
             abort(404)
         notes = conn.execute('SELECT * FROM notes WHERE alert=? ORDER BY id DESC', (aid,))
-        return dict(**row, links=workspace.linked(conn, aid),
+        actions = conn.execute('SELECT ts,actor,action FROM activity WHERE alert=? ORDER BY id DESC LIMIT 200', (aid,))
+        case = dict(row)
+        workspace.sla(case)
+        return dict(**case, actions=list(map(dict,actions)), links=workspace.linked(conn, aid),
                     related=workspace.related(conn, aid, row['simulated']),
                     evidence=hunting.timeline(conn, aid), notes=list(map(dict, notes)))
 
+    dispatch.install(app, db)
     recovery.install(app, db, path, keys)
     hunting.install(app, db, payload)
     incident_response.install(app, db, payload)

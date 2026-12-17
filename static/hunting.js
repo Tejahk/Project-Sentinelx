@@ -30,9 +30,7 @@ function evidenceRow(e) {
 function renderTimeline(item) {
   if (item.risk) $('detail').append(node('small', 'Peak risk ' + item.risk + '/100 · ' +
     item.hits + ' matches · ' + (item.technique || 'Local indicator')))
-  const entries = [...item.evidence, ...item.notes].sort((a, b) => b.ts - a.ts)
-  $('notes').replaceChildren(node('h3', 'Investigation timeline'), ...entries.map(entry =>
-    entry.body ? node('p', stamp(entry.ts) + ' — ' + entry.body) : evidenceRow(entry)))
+  timeline(item)
 }
 
 async function change(section, body) {
@@ -48,17 +46,18 @@ function ruleForm(rule) {
   for (const [key, title, min, max] of [['threshold','Threshold',2,100], ['seconds','Window (seconds)',1,86400]]) {
     const label = node('label', title)
     const input = node('input', '')
-    Object.assign(input, {type:'number', name:key, required:true, min, max, value:rule[key], disabled:role !== 'analyst'})
+    Object.assign(input, {type:'number', name:key, required:true, min, max, value:rule[key], disabled:role !== 'analyst' || (named && !admin)})
     label.append(input)
     form.append(label)
   }
-  if (role === 'analyst') form.append(node('button','Apply'))
+  if (role === 'analyst' && (!named || admin)) form.append(node('button','Apply'))
   form.onsubmit = action(() => change('rules', {name:rule.name,
     threshold:form.elements.threshold.valueAsNumber, seconds:form.elements.seconds.valueAsNumber}))
   return form
 }
 
 function renderAttack(rules) {
+  heatmap(rules)
   $('techniques').replaceChildren()
   for (const [code, name] of [['T1110','Brute Force'], ['T1046','Network Service Discovery'], ['T1078','Valid Accounts'], ['T1059.001','PowerShell']]) {
     const mapped = rules.filter(r => r.technique === code)
@@ -172,7 +171,7 @@ $('source').onchange = action(async () => {
   selected = null
   queue = []
   clearCase()
-  for (const id of ['events','alerts','health','queue','history','severity','trend','metrics']) $(id).replaceChildren()
+  for (const id of ['events','alerts','health','queue','history','severity','trend','metrics','timing','arrivals','services','deliveries','heatmap','accounts']) $(id).replaceChildren()
   $('caseSearch').value = $('caseState').value = ''
   current = {}
   for (const id of ['query','save','indicator','edit']) $(id).reset()

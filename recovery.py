@@ -10,8 +10,9 @@ from flask import Response, abort, request
 
 
 # Parent tables first. Never execute SQL from an uploaded database.
-TABLES = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
+LEGACY = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
           'rule_settings', 'findings', 'evidence', 'indicators', 'searches')
+TABLES = LEGACY + ('case_priority', 'case_links', 'activity')
 LIMIT = 16 * 1024 * 1024
 PREFIX = b'SentinelX-SQLite-v1\0'
 
@@ -54,7 +55,9 @@ def restore(conn, path, expected, key, data, guard):
         source.deserialize(image)
         source.execute('PRAGMA trusted_schema=OFF')
         source.execute('PRAGMA query_only=ON')
-        validate(source, expected)
+        # Accept the exact signed Phase 2 layout as well as current snapshots.
+        tables = LEGACY if schema(source) == [r for r in expected if r[2] in LEGACY] else TABLES
+        validate(source, [r for r in expected if r[2] in tables])
         with conn:
             conn.execute('BEGIN IMMEDIATE')
             # Block writers before comparing the safety copy. A separate reader
@@ -65,7 +68,7 @@ def restore(conn, path, expected, key, data, guard):
                 abort(409)
             for table in reversed(TABLES):
                 conn.execute(f'DELETE FROM {table}')
-            for table in TABLES:
+            for table in tables:
                 rows = source.execute(f'SELECT * FROM {table}')
                 params = ','.join('?' for _ in rows.description)
                 conn.executemany(f'INSERT INTO {table} VALUES({params})', rows)

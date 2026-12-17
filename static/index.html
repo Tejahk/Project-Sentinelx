@@ -1,34 +1,56 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sentinel X · Operations</title><link rel="stylesheet" href="/assets/style.css">
-<header><strong>◈ &nbsp; SENTINEL <b>X</b></strong><span>SECURITY OPERATIONS</span><button id="exit" hidden>Sign out</button></header>
+<header><button id="collapse" hidden aria-label="Toggle sidebar" aria-expanded="true">☰</button>
+<strong><svg width="25" height="26" viewBox="0 0 26 26" aria-hidden="true"><path fill="#55e5c1" d="M13 1 24 5v7q0 7-11 13Q2 19 2 12V5z"/><path stroke="#0b1726" stroke-width="3" d="m8 7 10 11M18 7 8 18"/></svg> SENTINEL <b>X</b></strong>
+<span>SECURITY OPERATIONS</span><small id="identity"></small><button id="exit" hidden>Sign out</button></header>
 <main>
 <form id="login"><small>WORKSPACE ACCESS</small><h1>Sentinel X</h1>
 <label>Analyst or viewer token<input id="token" type="password" autocomplete="off" required></label><button class="primary">Sign in →</button></form>
 <div id="workspace" hidden>
 <nav id="pages" aria-label="Workspace">
-<button data-page="overview" class="active">Overview</button>
-<button data-page="rules">Detection Rules</button>
+<small>MONITOR</small>
+<button data-page="overview" class="active">Command center</button>
+<button data-page="stream">Event stream</button>
+<button data-page="endpoints">Endpoints</button>
+<small>INVESTIGATE</small>
+<button data-page="incidents">Incidents</button>
 <button data-page="hunt">Threat Hunting</button>
-<button data-page="attack">MITRE ATT&amp;CK</button></nav>
-<div class="bar"><h1 id="heading">Threat overview</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
+<button data-page="indicators">IOC repository</button>
+<small>DETECTION</small>
+<button data-page="rules">Detection Rules</button>
+<button data-page="attack">MITRE ATT&amp;CK</button><small>GOVERNANCE</small><button data-page="audit">Activity audit</button></nav>
+<div id="desk">
+<div class="bar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
 <button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
+<div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
+<section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div></section>
 <div id="overview">
-<section id="devices" hidden><h2>Windows collectors · Live</h2><div id="health"></div><small id="sync"></small></section>
 <div id="metrics"></div>
-<div class="grid"><section><h2>Alert queue</h2><div id="alerts"></div></section>
-<section><h2>Investigation</h2><div id="detail">Select an alert to review evidence.</div>
-<form id="edit" hidden><label>Assigned to<input required maxlength="64" id="owner"></label>
+<div class="grid charts"><section><div class="bar"><h2>Event volume</h2><small>24 hourly intervals · local time</small></div><div id="trend"></div></section>
+<section><h2>Incident severity</h2><div id="severity"></div></section></div>
+<section><div class="bar"><h2>Incident queue</h2><button id="allCases">View all →</button></div><div id="queue"></div></section>
+<section><div class="bar"><h2>Recent activity</h2><button id="allEvents">Event stream →</button></div><div id="events"></div></section>
+</div>
+<div id="incidents" hidden>
+<div class="grid"><section><h2>Alert queue</h2><div class="controls"><input id="caseSearch" aria-label="Filter alerts" placeholder="Filter by rule, #ID or owner">
+<select id="caseState" aria-label="Filter status"><option value="">All states</option><option>Open</option><option>Investigating</option><option>Resolved</option></select></div><div id="alerts"></div></section>
+<section><div class="bar"><h2>Investigation</h2><button id="report" hidden>Download report ↓</button></div><div id="detail">Select an alert to review evidence.</div>
+<div id="connections"></div><form id="edit" hidden><div class="controls"><label>Assigned to<input required maxlength="64" id="owner"></label>
 <label>Status<select id="status"><option>Open</option><option>Investigating</option><option>Resolved</option></select></label>
+<label>Priority<select id="priority"><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label></div>
+<label>Linked alert IDs · comma separated<input id="links" placeholder="e.g. 4, 12" pattern="[0-9, ]*"></label>
 <label>Investigation or resolution note<textarea required maxlength="1000" id="note"></textarea></label>
 <button class="primary">Save update</button></form><div id="notes"></div></section></div>
-<section><h2>Recent activity · latest 50</h2><div id="events"></div></section>
+
 </div>
 <section id="rules" hidden>
 <p>Changes apply to future evaluations in the selected stream. Windows logs use event time.</p>
 <div id="ruleList"></div>
 <small>Risk equals base points plus 3 per extra observation (up to 15), plus 10 when multiple rules match one event. Each case retains its peak, capped at 100.</small>
 </section>
+<section id="audit" hidden><h2>Analyst actions · latest 200</h2><small>Actor identifies the authenticated role. Owners are assignment labels.</small><div id="history"></div></section>
+<div id="stream" hidden><div class="bar"><button id="pause">Pause</button><small id="streamState"></small></div></div>
 <div id="hunt" hidden>
 <section>
 <form id="query" class="controls">
@@ -43,11 +65,11 @@
 <div id="saved"></div></section>
 <section><div class="bar"><h2 id="pageNumber">Events</h2><button id="prev">Previous</button><button id="next">Next</button></div>
 <div id="results"></div></section>
-<section><h2>Local indicators</h2>
+</div>
+<section id="indicators" hidden><h2>Local indicators</h2>
 <small>Exact matches. Use the displayed masked identifiers for Windows logs. Only future matches generate alerts.</small>
 <form id="indicator"><div class="controls"><label>Type<select id="field"><option>ip</option><option>account</option></select></label>
 <label>Indicator value<input id="value" maxlength="80" required></label><button>Add indicator</button></div></form>
 <div id="iocList"></div></section>
-</div>
 <section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream.</p><div id="techniques"></div></section>
-</div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script></html>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script></html>

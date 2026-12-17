@@ -12,6 +12,7 @@ from detection import ingest
 import telemetry
 import hunting
 import recovery
+import workspace
 
 
 def create_app():
@@ -63,7 +64,7 @@ def create_app():
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             if not g.role:
                 abort(401)
-            if request.endpoint == 'register':
+            if request.endpoint in ('register', 'report'):
                 allowed = ('analyst',)
             elif request.endpoint == 'search_events':
                 allowed = ('viewer', 'analyst')
@@ -125,13 +126,32 @@ def create_app():
         events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
             w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
             WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
-        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique
-            FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id WHERE e.simulated=?
+        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,
+            COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
+            FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
+            LEFT JOIN case_priority p ON p.alert=a.id WHERE e.simulated=?
             ORDER BY a.status='Resolved', a.id DESC''', (sim,))
         collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
             COALESCE(seen>=?,0) AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
-        return dict(collectors=list(map(dict, collectors)) if sim == '0' else [], role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
+        return dict(trend=workspace.trend(conn, sim), collectors=list(map(dict, collectors)) if sim == '0' else [], role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
                     total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
+
+    @app.get('/api/activity')
+    def activity():
+        sim = hunting.source()
+        rows = db().execute('SELECT * FROM activity WHERE simulated=? ORDER BY id DESC LIMIT 200', (sim,))
+        return dict(entries=list(map(dict, rows)))
+
+    @app.post('/api/incidents/<int:aid>/report')
+    def report(aid):
+        if aid >= 2**63:
+            abort(404)
+        conn = db()
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            item = case_details(conn, aid)
+            workspace.audit(conn, item['simulated'], 'Incident report exported', aid)
+        return item
 
     @app.route('/api/incidents/<int:aid>', methods=['GET', 'PATCH'])
     def incident(aid):
@@ -140,7 +160,7 @@ def create_app():
             abort(404)
         if request.method == 'PATCH':
             data = payload()
-            if set(data) != {'status', 'owner', 'note'}:
+            if set(data) - {'priority', 'links'} != {'status', 'owner', 'note'}:
                 abort(400)
             status, owner, note = (data[k] for k in ('status', 'owner', 'note'))
             if status not in ('Open', 'Investigating', 'Resolved'):
@@ -151,18 +171,26 @@ def create_app():
                 abort(400)
             now = int(time.time())
             with conn:
-                if not conn.execute('UPDATE alerts SET status=?,owner=?,updated=? WHERE id=?',
-                                    (status, owner.strip(), now, aid)).rowcount:
-                    abort(404)
+                conn.execute('BEGIN IMMEDIATE')
+                workspace.update(conn, aid, data)
+                conn.execute('UPDATE alerts SET status=?,owner=?,updated=? WHERE id=?',
+                             (status, owner.strip(), now, aid))
                 conn.execute('INSERT INTO notes VALUES(NULL,?,?,?)',
                              (aid, now, f'{status} · {owner.strip()} — {note.strip()}'))
-        row = conn.execute('''SELECT a.*,e.simulated,f.risk,f.technique,f.hits
+        conn.execute('BEGIN')
+        return case_details(conn, aid)
+
+    def case_details(conn, aid):
+        row = conn.execute('''SELECT a.*,e.simulated,f.risk,f.technique,f.hits,
+            COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
             FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
-            WHERE a.id=?''', (aid,)).fetchone()
+            LEFT JOIN case_priority p ON p.alert=a.id WHERE a.id=?''', (aid,)).fetchone()
         if not row:
             abort(404)
         notes = conn.execute('SELECT * FROM notes WHERE alert=? ORDER BY id DESC', (aid,))
-        return dict(**row, evidence=hunting.timeline(conn, aid), notes=list(map(dict, notes)))
+        return dict(**row, links=workspace.linked(conn, aid),
+                    related=workspace.related(conn, aid, row['simulated']),
+                    evidence=hunting.timeline(conn, aid), notes=list(map(dict, notes)))
 
     recovery.install(app, db, path, keys)
     hunting.install(app, db, payload)

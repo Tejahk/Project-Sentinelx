@@ -142,6 +142,31 @@ def collect(origin, host, token):
         time.sleep(1 if len(events) == 16 else 15)
 
 
+def hidden_input(prompt):
+    if sys.platform != 'win32':
+        return getpass.getpass(prompt)
+    # Let the Windows console handle line editing and paste instead of getwch().
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    console = ctypes.WinDLL('kernel32', use_last_error=True)
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    mode = wintypes.DWORD()
+    if not console.GetConsoleMode(handle, ctypes.byref(mode)):
+        raise SystemExit('Use an interactive Windows console.')
+    line_input, echo_input = 0x02, 0x04
+    try:
+        if not console.SetConsoleMode(handle, (mode.value | line_input) & ~echo_input):
+            raise SystemExit('Cannot disable console echo.')
+        print(prompt, end='', file=sys.stderr, flush=True)
+        return sys.stdin.readline().rstrip('\r\n')
+    finally:
+        if not console.SetConsoleMode(handle, mode.value):
+            raise SystemExit('Cannot restore console mode. Close this terminal.')
+        print(file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('origin')
@@ -155,11 +180,13 @@ def main():
         parser.error('Use a private interactive terminal')
     if not args.register and sys.platform != 'win32':
         parser.error('Collection requires Windows')
-    token = getpass.getpass('Dedicated device secret (64 lowercase hex characters): ')
+    token = hidden_input('Dedicated device secret (64 lowercase hex characters): ')
+    # Remove only boundary artifacts from clipboard copies.
+    token = token.strip(' \t\r\n\ufeff\u200b\xa0')
     if not re.fullmatch('[a-f0-9]{64}', token):
         parser.error('Invalid device secret format')
     if args.register:
-        analyst = getpass.getpass('Analyst token: ')
+        analyst = hidden_input('Analyst token: ')
         post(origin, 'collectors', analyst, dict(hostname=args.register.upper(),
              digest=hashlib.sha256(token.encode()).hexdigest()))
         print('Registered')

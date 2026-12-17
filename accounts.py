@@ -72,8 +72,10 @@ class Access:
         token = secrets.token_urlsafe(32)
         with self.lock:
             self.sessions = {k:v for k,v in self.sessions.items() if v[1] > now}
-            if len(self.sessions) >= 256:
-                abort(429)
+            # Bound each account independently so reloads cannot lock out other users.
+            own = [key for key, session in self.sessions.items() if session[0] == name]
+            if len(own) >= 5:
+                del self.sessions[own[0]]
             self.sessions[digest(token.encode())] = (name, now + 3600)
         return dict(token=token, expires_in=3600)
 
@@ -89,7 +91,8 @@ class Access:
         if not g.role:
             self.limit(('invalid',request.remote_addr), 30)
             abort(401)
-        self.limit(('api', g.role, g.get('username')), 300)
+        if request.endpoint != 'logout':
+            self.limit(('api', g.role, g.get('username')), 300)
 
     def revoke(self, name=None):
         with self.lock:

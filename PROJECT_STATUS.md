@@ -65,3 +65,8 @@
 - Chromium verified legacy and named roles, responsive views, SOAR, investigation changes, downloads, local HTTPS replay after restart, polling, heartbeat and encrypted recovery. Fixed the collector stream comparison and delivery argument order found during testing.
 - Final checks — 45 SQLite and 37 PostgreSQL tests passed. test_operations.py covers RBAC, expiry, revocation, limits, metrics, PDF/CSV, deduplicated notifications and cross-engine restore. test_recovery.py verifies signed Phase 4 migration and suppression of pending deliveries. Both Chromium suites, JS syntax and pip check passed.
 - README.md, .env.example and requirements files document installation, permissions, timing and rollback. Single worker only. PostgreSQL tested via local Unix socket. Provider, email and webhook calls mocked. Historical timing unavailable. No native Windows, hosted TLS, delivery or Render deployment tests. Preserve pre-upgrade backup before any Render change. Pending PR review and approval.
+
+### PR #7 production review
+- accounts.py isolates session capacity per account and allows logout when throttled. postgres.py accepts connection URLs with connect_timeout. README.md and test_operations.py cover compatibility and enrollment.
+- 48 SQLite and 40 local PostgreSQL checks passed, including mixed and named-only RBAC, collector authentication, SOAR replay and mocked API providers. Synthetic ed6b485 SQLite upgrade/restart and signed restore passed. Chromium passed legacy, named and encrypted recovery workflows.
+- No deployment or live provider checks. Preserve credentials, back up before changing Render Free, use one worker and leave SX_NAMED_ONLY unset or 0 during rollout.

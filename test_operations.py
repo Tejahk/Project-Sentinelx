@@ -150,3 +150,41 @@ class Operations(unittest.TestCase):
             with patch('dispatch.smtplib.SMTP_SSL') as mail:
                 dispatch.send('Email',1)
                 mail.return_value.__enter__.return_value.send_message.assert_called_once()
+
+    def test_logout_still_revokes_when_throttled(self):
+        for _ in range(300):
+            self.client.post('/api/revoke',headers=self.viewer)
+        self.assertEqual(self.client.get('/api/dashboard',headers=self.viewer).status_code,429)
+        self.assertEqual(self.client.post('/api/logout',headers=self.viewer).status_code,200)
+        self.assertEqual(self.client.get('/api/dashboard',headers=self.viewer).status_code,401)
+
+    def test_session_capacity_is_per_user(self):
+        for _ in range(5):
+            latest = self.login('guest')
+        self.assertEqual(self.client.get('/api/dashboard',headers=self.viewer).status_code,401)
+        for headers in (latest, self.admin, self.analyst):
+            self.assertEqual(self.client.get('/api/dashboard',headers=headers).status_code,200)
+
+    def test_mixed_mode_upgrade(self):
+        import hashlib
+        device = secrets.token_hex(32)
+        headers = {key: {'Authorization':'Bearer '+os.environ['SX_'+key]}
+                   for key in ('ANALYST','VIEWER','COLLECTOR')}
+        with patch.dict(os.environ, SX_USERS='', SX_NAMED_ONLY=''):
+            legacy = create_app().test_client()
+            result = legacy.post('/api/collectors', headers=headers['ANALYST'],
+                json=dict(hostname='LAB',digest=hashlib.sha256(device.encode()).hexdigest()))
+            self.assertEqual(result.status_code,201)
+        with patch.dict(os.environ, SX_NAMED_ONLY='0'):
+            self.client = create_app().test_client()
+            for key in ('ANALYST','VIEWER'):
+                self.assertEqual(self.client.get('/api/dashboard',headers=headers[key]).json['role'],key.lower())
+            self.assertEqual(self.client.get('/api/dashboard',headers=self.login('lead')).json['role'],'admin')
+            self.assertEqual(self.client.get('/api/dashboard',headers=headers['COLLECTOR']).status_code,403)
+            self.assertEqual(self.client.post('/api/revoke',headers=headers['ANALYST']).status_code,403)
+        self.client = create_app().test_client()
+        batch = dict(hostname='LAB',build=22631,health='ok',events=[])
+        for auth in (headers['ANALYST'], headers['COLLECTOR'], self.login('lead')):
+            self.assertEqual(self.client.post('/api/telemetry',headers=auth,json=batch).status_code,401)
+        result = self.client.post('/api/telemetry',headers={'Authorization':'Bearer '+device},json=batch)
+        self.assertEqual(result.status_code,200)

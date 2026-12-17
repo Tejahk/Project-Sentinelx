@@ -38,7 +38,8 @@ class Database:
             if not config.get('host','').startswith('/'):
                 config['sslmode'] = 'verify-full'
                 config.setdefault('sslrootcert', 'system')
-            self.raw = psycopg.connect(**config, connect_timeout=6, row_factory=record)
+            config.setdefault('connect_timeout', '6')
+            self.raw = psycopg.connect(**config, row_factory=record)
         except psycopg.Error:
             raise sqlite3.OperationalError('PostgreSQL connection failed') from None
 

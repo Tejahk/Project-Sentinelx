@@ -40,7 +40,7 @@ System health shows Windows heartbeat and ingestion health in the live stream. A
 {"lead":{"role":"admin","hash":"<hash>"},"alex":{"role":"analyst","hash":"<hash>"},"review":{"role":"viewer","hash":"<hash>"}}
 ```
 
-Use lowercase usernames (1–32 characters, starting with a letter). Include at least one admin. Edit the secret and restart to add, rotate or remove accounts. Keep it separately backed up. Accounts and session tokens are excluded from snapshots. Test sign-in, then set `SX_NAMED_ONLY=1` to disable shared analyst and viewer access. Leaving it off preserves the original analyst token's rule editing and registration privileges. Collector and recovery credentials remain separate.
+Use lowercase usernames (1–32 characters, starting with a letter). Include at least one admin. Edit the secret and restart to add, rotate or remove accounts. Keep it separately backed up. Accounts and session tokens are excluded from snapshots. Test sign-in, then set `SX_NAMED_ONLY=1` to disable shared analyst and viewer access. Leaving it off preserves the original analyst token's rule editing and registration privileges. Collector and recovery credentials remain separate. Existing devices keep using their device secrets. For new registrations in named-only mode, supply a short-lived admin session token at the collector’s analyst token prompt. Never enter an account password there.
 
 | Named role | Permissions |
 |---|---|
@@ -48,7 +48,7 @@ Use lowercase usernames (1–32 characters, starting with a letter). Include at 
 | Analyst | Viewer plus ingest, assign cases to analysts/admins, edit incidents, export reports, manage indicators/searches and run response workflows |
 | Admin | Analyst plus rule changes, collector registration and session revocation in System health |
 
-`POST /api/login` accepts JSON with `username` and `password`. Use the returned bearer token in memory. `POST /api/logout` revokes it. Named sessions expire after one hour or worker restart. Login is limited to 8 attempts per peer and 40 total per minute. Authenticated APIs allow 300 requests per principal per minute, device ingestion 180 per device. Limits and sessions are process-local. Retain edge throttling, especially behind shared proxies.
+`POST /api/login` accepts JSON with `username` and `password`. Use the returned bearer token in memory. `POST /api/logout` revokes it. Named sessions expire after one hour or worker restart. A sixth login replaces the oldest session for that account. Authenticated logout remains available when rate limited. Login is limited to 8 attempts per peer and 40 total per minute. Authenticated APIs allow 300 requests per principal per minute, device ingestion 180 per device. Limits and sessions are process-local. Retain edge throttling, especially behind shared proxies.
 
 ### Operations and notifications
 

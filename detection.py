@@ -29,9 +29,14 @@ def normalize(data):
 
 
 def ingest(db, data):
-    sim, kind, ip, account, port = normalize(data)
-    db.execute('BEGIN IMMEDIATE')
-    now = int(time.time())
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        return store_event(db, normalize(data), int(time.time()))
+
+
+def store_event(db, normalized, now):
+    # Caller owns the transaction. Windows replays use event time.
+    sim, kind, ip, account, port = normalized
     event = db.execute('INSERT INTO events VALUES(NULL,?,?,?,?,?,?)',
                        (now, sim, kind, ip, account, port)).lastrowid
     rules = []
@@ -62,5 +67,4 @@ def ingest(db, data):
 
     db.executemany('INSERT INTO alerts(event,rule,severity,reason,updated) VALUES(?,?,?,?,?)',
                    [(event, *rule, now) for rule in rules])
-    db.commit()
     return {'event': event, 'rules': [r[0] for r in rules]}

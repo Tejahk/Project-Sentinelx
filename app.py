@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from flask import Flask, abort, g, request
 from werkzeug.exceptions import HTTPException
 
 from detection import ingest
+import telemetry
 
 
 def create_app():
@@ -43,11 +45,22 @@ def create_app():
     def authorize():
         if request.path.startswith('/api/'):
             header = request.headers.get('Authorization', '').encode()
+            if request.endpoint == 'windows' and request.method == 'POST':
+                if not header.startswith(b'Bearer ') or len(header) != 71:
+                    abort(401)
+                digest = hashlib.sha256(header[7:]).hexdigest()
+                device = db().execute('SELECT hostname FROM collectors WHERE digest=?', (digest,)).fetchone()
+                if not device:
+                    abort(401)
+                g.hostname = device[0]
+                return
             g.role = next((role for role, key in keys.items()
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             if not g.role:
                 abort(401)
-            if request.method == 'POST':
+            if request.endpoint == 'register':
+                allowed = ('analyst',)
+            elif request.method == 'POST':
                 allowed = ('collector', 'analyst')
             elif request.method == 'PATCH':
                 allowed = ('analyst',)
@@ -80,6 +93,14 @@ def create_app():
     def home():
         return app.send_static_file('index.html')
 
+    @app.post('/api/collectors')
+    def register():
+        return telemetry.register(db(), payload())
+
+    @app.post('/api/telemetry')
+    def windows():
+        return telemetry.receive(db(), g.hostname, payload())
+
     @app.post('/api/events')
     def submit():
         try:
@@ -94,11 +115,15 @@ def create_app():
             abort(400)
         conn = db()
         conn.execute('BEGIN')
-        events = conn.execute('SELECT * FROM events WHERE simulated=? ORDER BY id DESC LIMIT 50', (sim,))
+        events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
+            w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
+            WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
         alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated
             FROM alerts a JOIN events e ON a.event=e.id WHERE e.simulated=?
             ORDER BY a.status='Resolved', a.id DESC''', (sim,))
-        return dict(role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
+        collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
+            COALESCE(seen>=?,0) AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
+        return dict(collectors=list(map(dict, collectors)) if sim == '0' else [], role=g.role, events=list(map(dict, events)), alerts=list(map(dict, alerts)),
                     total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
 
     @app.route('/api/incidents/<int:aid>', methods=['GET', 'PATCH'])

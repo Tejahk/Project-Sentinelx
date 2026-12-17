@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id)
-let token, selected, role
+let token, selected, role, revision = 0, polling = false
 const stamp = ts => new Date(ts * 1000).toLocaleString()
 function node(tag, text, cls = '') {
   const n = document.createElement(tag)
@@ -18,6 +18,7 @@ async function api(path, method = 'GET', body) {
 function action(fn) {
   return async event => {
     event.preventDefault()
+    revision++
     $('error').textContent = ''
     const area = document.querySelector('main')
     area.inert = true
@@ -39,11 +40,23 @@ async function inspect(alert) {
   $('edit').hidden = role !== 'analyst'
   $('notes').replaceChildren(...item.notes.map(n => node('p', stamp(n.ts) + ' — ' + n.body)))
 }
-async function refresh() {
+async function refresh(background = false) {
+  const requestRevision = revision
   const source = $('source').value
-  $('workspace').hidden = true
-  $('login').hidden = false
+  if (!background) {
+    $('workspace').hidden = true
+    $('login').hidden = false
+  }
   const data = await api('dashboard?simulated=' + source)
+  if (requestRevision !== revision) return
+  $('devices').hidden = source !== '0'
+  $('health').textContent = data.collectors.length ? '' : 'No collectors registered.'
+  for (const c of data.collectors) {
+    $('health').append(node('div', [c.hostname, c.online ? 'Online' : 'Offline',
+      c.health, c.build ? 'Windows build ' + c.build : 'Awaiting heartbeat',
+      c.seen ? 'Last seen ' + stamp(c.seen) : 'Never seen', c.accepted + ' ingested'].join(' · '), 'row'))
+  }
+  $('sync').textContent = 'Updated ' + new Date().toLocaleTimeString()
   role = data.role
   $('workspace').hidden = $('exit').hidden = false
   $('login').hidden = true
@@ -60,6 +73,7 @@ async function refresh() {
   for (const a of data.alerts) {
     const row = node('button', '', 'row')
     row.value = a.id
+    row.classList.toggle('active', a.id === selected)
     const title = node('span', a.rule)
     title.append(node('br',''), node('small', a.ip + ' · ' + stamp(a.ts)))
     row.append(node('b', a.severity, a.severity), title, node('small', a.status))
@@ -67,7 +81,11 @@ async function refresh() {
     $('alerts').append(row)
   }
   $('events').replaceChildren(...data.events.map(e =>
-    node('div', [stamp(e.ts), e.kind, e.ip, e.account || e.port].join('   ·   '), 'row')))
+    node('div', [e.simulated ? 'Simulated' : 'Live', stamp(e.ts), e.kind,
+      ...(e.hostname ? [e.hostname, 'Security ' + e.event_id, 'Record ' + e.record_id,
+        'Logon type ' + e.logon_type, 'Masked source'] : []),
+      e.ip, e.account || e.port].join(' · '), 'row')))
+  if (background) return
   $('detail').textContent = 'No alert selected.'
   $('edit').hidden = true
   $('notes').replaceChildren()
@@ -79,7 +97,7 @@ $('login').onsubmit = action(async () => {
   await refresh()
 })
 $('exit').onclick = () => location.reload()
-$('refresh').onclick = $('source').onchange = action(refresh)
+$('refresh').onclick = $('source').onchange = action(() => refresh())
 $('edit').onsubmit = action(async () => {
   await api('incidents/' + selected, 'PATCH', {
     owner: $('owner').value, status: $('status').value, note: $('note').value
@@ -91,3 +109,13 @@ $('demo').onclick = action(async () => {
   for (const sample of samples) await api('events', 'POST', sample)
   await refresh()
 })
+
+// Poll the live queue without replacing an analyst's in-progress investigation.
+setInterval(async () => {
+  if (polling || document.hidden || $('workspace').hidden || $('source').value !== '0'
+      || document.querySelector('main').inert) return
+  polling = true
+  try { await refresh(true) }
+  catch { $('sync').textContent = 'Live update failed · data may be stale' }
+  finally { polling = false }
+}, 10000)

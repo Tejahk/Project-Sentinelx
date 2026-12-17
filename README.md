@@ -1,6 +1,6 @@
 # Sentinel X
 
-A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite stores events, alerts and investigation history. No external feeds or network probes run.
+A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
 
 ## Local setup
 
@@ -19,13 +19,13 @@ gunicorn --no-control-socket -b 127.0.0.1:8591 'app:create_app()'
 
 The app reads the process environment directly. See .env.example for names. Never paste tokens into chat, logs or source files.
 
-Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/demo.json produce five alerts. Select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Refresh manually after external submissions. Sign out clears the in-memory token.
+Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/demo.json produce five alerts. Select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Live events refresh every 10 seconds while visible. Sign out clears the in-memory token.
 
 ## Modules and interview guide
 
 - **app.py** checks distinct bearer tokens and role permissions on the server. Viewers read, collectors ingest and analysts do both plus incident updates. A case starts with each alert. Updating its state and appending a note share one transaction.
 - **detection.py** validates exact fields, canonicalizes IPs and lowercases account names. A SQLite write transaction serializes ingestion and correlation so concurrent arrivals cannot both observe the same threshold crossing.
-- **schema.sql** links alerts to triggering events and notes to alerts. The timeline index narrows correlation to one source, event kind and five-minute receipt window. Unix seconds come from the server. Historical replay therefore models arrival time.
+- **schema.sql** links alerts to triggering events and notes to alerts. The timeline index narrows correlation to one source, event kind and five-minute window. The original API uses receipt time. Windows batches use UTC event time and separately record receipt time.
 - **static/ui.js** renders untrusted fields as text and fetches counts, the latest 50 events and the alert queue. Simulated and live streams never correlate. The sender declares which stream to use.
 - **test_app.py** uses temporary databases and random credentials to verify permissions, validation, window expiry, isolation, rule results and persistence.
 
@@ -51,7 +51,7 @@ Send an Authorization header with Bearer followed by the role token. Write JSON 
 
 Run the Gunicorn command above as an unprivileged service behind a rate-limited HTTPS reverse proxy. Keep the upstream private. Inject stable, distinct random tokens via a secret manager, rotate by restarting and keep authorization headers out of logs. Set SX_DB to a file in a private writable persistent directory or persist instance/sentinel.db. Back up SQLite using its backup API and plan retention before ingesting live records.
 
-This MVP targets small trusted teams. Tokens identify roles only, owner names are labels, and notes do not establish personal identity. The alert list is unpaginated. There is no automatic retention or external log collector.
+This MVP targets small trusted teams. Tokens identify roles only, owner names are labels, and notes do not establish personal identity. The alert list is unpaginated. There is no automatic retention.
 
 ### Low-cost deployment on DigitalOcean
 
@@ -141,3 +141,46 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$DOMAIN/api/dashboard"
 # After loading the sample
 systemctl restart sentinel
 ```
+
+## Windows live telemetry
+
+**Server first.** Deploy the release containing collector.py through the existing Gunicorn service after backing up SQLite. Startup creates the two additional tables in the existing database. Keep the three existing role tokens unchanged. Require a trusted HTTPS origin and restrict access to authorized devices. Keep request bodies and Authorization headers out of proxy logs.
+
+**1. Prepare the authorized laptop.** Use a non-personal Windows computer name approved for display to all dashboard viewers. Use a standard account with permission to read Security events, typically via Event Log Readers. Have the administrator confirm success and failure auditing for Logon. In Windows PowerShell install Python if needed, reopen PowerShell, then check access without printing event contents.
+
+```powershell
+winget install --exact --id Python.Python.3.12
+py -3.12 --version
+Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction Stop | Out-Null
+$env:COMPUTERNAME
+```
+
+**2. Register once from a trusted admin workstation.** Use the reviewed collector.py from the same release. No pip packages are required. Replace the example origin and LAB-01 with the HTTPS service origin and laptop computer name. Use a password manager to supply a unique random 64-character lowercase hex device secret. Enter that secret and the analyst token at the hidden prompts. Never distribute a role token with the collector.
+
+```powershell
+py -3.12 .\collector.py https://soc.example.org --register LAB-01
+```
+
+The analyst-only POST /api/collectors stores the uppercase hostname and SHA-256 digest. Duplicate registrations return 409. To revoke a device, stop its collector and have the database administrator replace its digest with a unique non-hash value such as 'disabled-' concatenated with its hostname. Preserve the collector row for event history.
+
+**3. Run in the foreground on the laptop.** Copy only collector.py from the reviewed release. Use one process per device and the same Windows profile on restart. Enter only the device secret.
+
+```powershell
+py -3.12 .\collector.py https://soc.example.org
+```
+
+Press Ctrl+C to stop. First run sends the latest available Security 4624 or 4625, then reads newer records oldest first. The collector sends up to 16 records per authenticated HTTPS POST /api/telemetry, including Windows build and health. Empty batches are heartbeats. It retries network failures, 429 and server errors with backoff up to 60 seconds. Other HTTP errors stop collection for operator intervention. Only acknowledged cursors persist under %LOCALAPPDATA%\SentinelX. An outage exceeding Security log retention can lose records. A detected rollover or reset reports gap and resumes at the oldest available record.
+
+The device sends hostname, record ID, event ID, UTC time, logon type and device-specific keyed pseudonyms for account and source IP. Raw names, original addresses, XML and rendered messages stay local. Masked addresses are identifiers, never network targets. Missing addresses share a local/unknown identifier, which can group unrelated local activity. Device-specific identifiers limit correlation to that device. Treat the remaining metadata as sensitive.
+
+**4. Verify before relying on the deployment.** Select **Live events**. Confirm Online, last seen and healthy ingestion. A read_error means the log query failed. A collector becomes offline after 90 seconds without contact. Lock and unlock the laptop normally. With successful logon auditing enabled, confirm a new 4624 for its hostname and timestamp. No sample loading is needed.
+
+On the server verify the configured database sits on a persistent disk. For the documented Droplet layout run the following during an approved maintenance window. Record a visible event's hostname, record ID and UTC time before restarting.
+
+```bash
+sudo findmnt -T /var/lib/sentinel/sentinel.db
+sudo stat -c '%a %U' /var/lib/sentinel
+sudo systemctl restart sentinel
+```
+
+Confirm directory mode 700 and owner sentinel. Confirm the same record and registration survive restart and the next normal redeploy or reboot. Check the provider's disk lifecycle separately. A restart alone cannot establish durability across instance replacement. Keep off-host backups.

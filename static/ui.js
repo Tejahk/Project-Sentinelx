@@ -38,7 +38,7 @@ async function inspect(alert) {
   $('status').value = item.status
   $('note').value = ''
   $('edit').hidden = role !== 'analyst'
-  $('notes').replaceChildren(...item.notes.map(n => node('p', stamp(n.ts) + ' — ' + n.body)))
+  renderTimeline(item)
 }
 async function refresh(background = false) {
   const requestRevision = revision
@@ -75,6 +75,7 @@ async function refresh(background = false) {
     row.value = a.id
     row.classList.toggle('active', a.id === selected)
     const title = node('span', a.rule)
+    if (a.risk) title.append(node('small', ' · Risk ' + a.risk + ' · ×' + a.hits))
     title.append(node('br',''), node('small', a.ip + ' · ' + stamp(a.ts)))
     row.append(node('b', a.severity, a.severity), title, node('small', a.status))
     row.onclick = action(() => inspect(a))
@@ -97,7 +98,7 @@ $('login').onsubmit = action(async () => {
   await refresh()
 })
 $('exit').onclick = () => location.reload()
-$('refresh').onclick = $('source').onchange = action(() => refresh())
+
 $('edit').onsubmit = action(async () => {
   await api('incidents/' + selected, 'PATCH', {
     owner: $('owner').value, status: $('status').value, note: $('note').value
@@ -112,7 +113,7 @@ $('demo').onclick = action(async () => {
 
 // Poll the live queue without replacing an analyst's in-progress investigation.
 setInterval(async () => {
-  if (polling || document.hidden || $('workspace').hidden || $('source').value !== '0'
+  if ($('overview').hidden || polling || document.hidden || $('workspace').hidden || $('source').value !== '0'
       || document.querySelector('main').inert) return
   polling = true
   try { await refresh(true) }

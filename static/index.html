@@ -6,8 +6,14 @@
 <form id="login"><small>WORKSPACE ACCESS</small><h1>Sentinel X</h1>
 <label>Analyst or viewer token<input id="token" type="password" autocomplete="off" required></label><button class="primary">Sign in →</button></form>
 <div id="workspace" hidden>
-<div class="bar"><h1>Threat overview</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
+<nav id="pages" aria-label="Workspace">
+<button data-page="overview" class="active">Overview</button>
+<button data-page="rules">Detection Rules</button>
+<button data-page="hunt">Threat Hunting</button>
+<button data-page="attack">MITRE ATT&amp;CK</button></nav>
+<div class="bar"><h1 id="heading">Threat overview</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
 <button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
+<div id="overview">
 <section id="devices" hidden><h2>Windows collectors · Live</h2><div id="health"></div><small id="sync"></small></section>
 <div id="metrics"></div>
 <div class="grid"><section><h2>Alert queue</h2><div id="alerts"></div></section>
@@ -17,4 +23,31 @@
 <label>Investigation or resolution note<textarea required maxlength="1000" id="note"></textarea></label>
 <button class="primary">Save update</button></form><div id="notes"></div></section></div>
 <section><h2>Recent activity · latest 50</h2><div id="events"></div></section>
-</div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script></html>
+</div>
+<section id="rules" hidden>
+<p>Changes apply to future evaluations in the selected stream. Windows logs use event time.</p>
+<div id="ruleList"></div>
+<small>Risk equals base points plus 3 per extra observation (up to 15), plus 10 when multiple rules match one event. Each case retains its peak, capped at 100.</small>
+</section>
+<div id="hunt" hidden>
+<section>
+<form id="query" class="controls">
+<label>IP, account, host, record, port or event #<input name="q" maxlength="80"></label>
+<label>Outcome<select name="kind"><option value="">Any</option><option>failure</option><option>success</option><option>port</option></select></label>
+<label>Windows ID<select name="event_id"><option value="">Any</option><option>4624</option><option>4625</option></select></label>
+<label>From (local)<input name="start" type="datetime-local"></label>
+<label>Through (local)<input name="end" type="datetime-local"></label>
+<label><input name="ioc" type="checkbox"> IOC matches only</label>
+<button class="primary">Search</button><button type="reset">Clear</button></form>
+<form id="save"><div class="controls"><label>Shared search name<input id="searchName" maxlength="48" required></label><button>Save filters</button></div></form>
+<div id="saved"></div></section>
+<section><div class="bar"><h2 id="pageNumber">Events</h2><button id="prev">Previous</button><button id="next">Next</button></div>
+<div id="results"></div></section>
+<section><h2>Local indicators</h2>
+<small>Exact matches. Use the displayed masked identifiers for Windows logs. Only future matches generate alerts.</small>
+<form id="indicator"><div class="controls"><label>Type<select id="field"><option>ip</option><option>account</option></select></label>
+<label>Indicator value<input id="value" maxlength="80" required></label><button>Add indicator</button></div></form>
+<div id="iocList"></div></section>
+</div>
+<section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream.</p><div id="techniques"></div></section>
+</div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script></html>

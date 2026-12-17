@@ -90,6 +90,18 @@ def post(origin, route, token, data):
         response = conn.getresponse()
         if response.status == 429 or response.status >= 500:
             raise OSError
+        if route == 'telemetry' and response.status == 400:
+            # Never display an arbitrary server response or rejected values.
+            try:
+                reason = json.loads(response.read(4096)).get('field')
+            except (ValueError, AttributeError, RecursionError):
+                reason = None
+            if reason in ('events', 'health', 'build', 'event_id', 'record_id',
+                          'logon_type', 'account', 'ip', 'occurred', 'batch'):
+                raise SystemExit(f'HTTP 400: invalid telemetry field {reason}.')
+            if reason == 'hostname':
+                raise SystemExit('HTTP 400: hostname mismatch. Use --hostname with the registered name.')
+            raise SystemExit('HTTP 400: telemetry rejected. Check --hostname and the Windows clock.')
         if response.status not in (200, 201):
             raise SystemExit(f'Server returned HTTP {response.status}. Check enrollment and configuration.')
         return json.loads(response.read(4096))
@@ -142,10 +154,37 @@ def collect(origin, host, token):
         time.sleep(1 if len(events) == 16 else 15)
 
 
+def hidden_input(prompt):
+    if sys.platform != 'win32':
+        return getpass.getpass(prompt)
+    # Let the Windows console handle line editing and paste instead of getwch().
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    console = ctypes.WinDLL('kernel32', use_last_error=True)
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    mode = wintypes.DWORD()
+    if not console.GetConsoleMode(handle, ctypes.byref(mode)):
+        raise SystemExit('Use an interactive Windows console.')
+    line_input, echo_input = 0x02, 0x04
+    try:
+        if not console.SetConsoleMode(handle, (mode.value | line_input) & ~echo_input):
+            raise SystemExit('Cannot disable console echo.')
+        print(prompt, end='', file=sys.stderr, flush=True)
+        return sys.stdin.readline().rstrip('\r\n')
+    finally:
+        if not console.SetConsoleMode(handle, mode.value):
+            raise SystemExit('Cannot restore console mode. Close this terminal.')
+        print(file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('origin')
-    parser.add_argument('--register', metavar='HOSTNAME')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--register', metavar='HOSTNAME')
+    mode.add_argument('--hostname', metavar='HOSTNAME', help='Enrolled name if different from COMPUTERNAME')
     args = parser.parse_args()
     origin = urlsplit(args.origin)
     if (origin.scheme != 'https' or not origin.hostname or origin.username is not None
@@ -155,16 +194,21 @@ def main():
         parser.error('Use a private interactive terminal')
     if not args.register and sys.platform != 'win32':
         parser.error('Collection requires Windows')
-    token = getpass.getpass('Dedicated device secret (64 lowercase hex characters): ')
+    host = (args.register or args.hostname or os.environ['COMPUTERNAME']).upper()
+    if args.hostname == '' or args.register == '' or not re.fullmatch('[A-Z0-9][A-Z0-9-]{0,62}', host):
+        parser.error('Invalid enrolled hostname')
+    token = hidden_input('Dedicated device secret (64 lowercase hex characters): ')
+    # Remove only boundary artifacts from clipboard copies.
+    token = token.strip(' \t\r\n\ufeff\u200b\xa0')
     if not re.fullmatch('[a-f0-9]{64}', token):
         parser.error('Invalid device secret format')
     if args.register:
-        analyst = getpass.getpass('Analyst token: ')
-        post(origin, 'collectors', analyst, dict(hostname=args.register.upper(),
+        analyst = hidden_input('Analyst token: ')
+        post(origin, 'collectors', analyst, dict(hostname=host,
              digest=hashlib.sha256(token.encode()).hexdigest()))
         print('Registered')
     else:
-        collect(origin, os.environ['COMPUTERNAME'].upper(), token)
+        collect(origin, host, token)
 
 
 if __name__ == '__main__':

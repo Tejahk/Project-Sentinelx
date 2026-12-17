@@ -91,3 +91,16 @@ class Windows(unittest.TestCase):
         deliver(lambda data: self.send(data['events']).json, batch, checkpoint, 1)
         self.assertEqual(checkpoint.read_text(), '1')
         self.assertEqual(self.dashboard()['total'], 1)
+
+    def test_masked_windows_hunt_and_timeline(self):
+        self.send([self.event(i) for i in range(1, 4)])
+        query = dict(page=1, filters={'q': 'lab-01', 'event_id': 4625})
+        live = self.client.post('/api/hunt?simulated=0', headers=self.admin, json=query).json
+        sim = self.client.post('/api/hunt?simulated=1', headers=self.admin, json=query).json
+        self.assertEqual(sim['events'], [])
+        self.assertEqual(len(live['events']), 3)
+        aid = live['events'][0]['alerts'][0]
+        case = self.client.get(f'/api/incidents/{aid}', headers=self.admin).json
+        self.assertEqual([e['record_id'] for e in case['evidence']], [1, 2, 3])
+        for private in ('Synthetic', '192.0.2.7', self.secret, self.registration['digest']):
+            self.assertNotIn(private, str([case, live]))

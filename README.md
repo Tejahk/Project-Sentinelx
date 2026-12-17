@@ -36,8 +36,19 @@ Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the a
 | Suspicious IP | 3 distinct failed accounts from one IP | High |
 | Unusual login | 2 successful source IPs for one account | Medium |
 | Simulated scan | 5 distinct ports from one IP | Medium |
+| Success after failures | Successful login after 3 failures for the same IP and account | High |
 
-Rules fire when the threshold is reached. Counts can fall and trigger again. Treat findings as investigation leads.
+### Detection and hunting
+
+Select Live or Simulated before opening a page. Each stream has separate rule settings, local indicators and saved searches. Analysts maintain these shared lists. Viewers can query and inspect evidence. Collectors have no hunting access.
+
+- **Detection Rules** sets thresholds from 2 to 100 and windows from 1 to 86,400 seconds. Changes affect subsequent evaluations, including earlier events still inside the window. The scan rule remains simulation only.
+- **Threat Hunting** searches by substring across stored IP, account, hostname, port, record and internal event numbers. Combine with outcome, Windows ID, local date range or current indicator matches. Results are newest ingested first, 25 per page. Expand an event to open linked investigations. Saved filters and names are shared, so avoid sensitive input.
+- **Local indicators** match exact normalized IPs and accounts. Use the stored pseudonyms for Windows events. Adding an indicator enables retrospective search and alerts on new matches. Removing it preserves prior evidence.
+- **MITRE ATT&CK** links rule coverage and alert counts to technique references. These are hypotheses. Local indicators have no inferred technique.
+- **Investigations** combine notes and linked events. Older alerts retain their trigger and notes without invented scores or reconstructed history. New alerts group by rule, stream and subject while unresolved and within the window since the last match (300 seconds for indicators). A sequence uses the account and IP pair. Risk retains the highest match score, capped at 100. Each match uses the displayed base (75 for indicators), 3 per observation above threshold up to 15, and 10 if other detections also match. Distinct rules count one observation per unique value.
+
+Startup adds tables and indexes to the existing SQLite database. Back up before upgrading. Detection runs in ingestion order and does not recompute past decisions for late events.
 
 ## API
 
@@ -184,3 +195,19 @@ sudo systemctl restart sentinel
 ```
 
 Confirm directory mode 700 and owner sentinel. Confirm the same record and registration survive restart and the next normal redeploy or reboot. Check the provider's disk lifecycle separately. A restart alone cannot establish durability across instance replacement. Keep off-host backups.
+
+## SQLite backup and restore
+
+Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
+
+- `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and matching database schema. Changing it invalidates old backups.
+
+Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
+
+1. Enter the operator token and a separate high-entropy backup password of at least 20 characters. Download the encrypted .sx file. Verify the download and retain the password separately. Test restoration in an isolated environment before relying on it.
+2. To restore, pause collectors and all other writers. First download a new safety copy with the same password as the target. Select that current copy and the older target file, re-enter the token and password and confirm replacement. A changed database returns HTTP 409. Take another safety copy before retrying.
+3. After commit, verify both streams, incidents and device registrations. An older backup can reactivate a revoked device. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
+4. Failed transactions roll back automatically. To undo a completed restore, download the now-current state and use it as the guard with the previous safety copy as the target. If the connection dropped, check the database before retrying.
+
+The snapshot limit is 16 MiB including SQLite pages. The restore request permits an additional 32 bytes for authentication. Existing API limits are unchanged. Free Render storage remains ephemeral. A first deploy or environment change can discard the old database before recovery is enabled. This feature cannot rescue records already lost.

@@ -3,7 +3,7 @@ from datetime import datetime
 import re
 import time
 
-from flask import abort
+from flask import abort, make_response
 
 from detection import normalize, store_event
 
@@ -21,42 +21,51 @@ def register(conn, data):
     return {'hostname': host}, 201
 
 
-def integer(value, low, high):
+def invalid(field):
+    # Only caller-defined field names are safe to return.
+    abort(make_response({'error': 'Bad Request', 'field': field}, 400))
+
+
+def integer(data, field, low, high):
+    value = data[field]
     if type(value) is not int or not low <= value <= high:
-        abort(400)
+        invalid(field)
     return value
 
 
 def parse(row, now):
     fields = {'event_id', 'record_id', 'occurred', 'logon_type', 'account', 'ip'}
     if not isinstance(row, dict) or set(row) != fields:
-        abort(400)
-    eid = integer(row['event_id'], 4624, 4625)
-    integer(row['record_id'], 1, 2**63 - 1)
-    integer(row['logon_type'], 0, 255)
+        invalid('events')
+    eid = integer(row, 'event_id', 4624, 4625)
+    integer(row, 'record_id', 1, 2**63 - 1)
+    integer(row, 'logon_type', 0, 255)
     for field, pattern in [('account', 'u-[a-f0-9]{32}'), ('ip', 'fd00(:[a-f0-9]{4}){7}'),
                            ('occurred', r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z')]:
         if not isinstance(row[field], str) or not re.fullmatch(pattern, row[field]):
-            abort(400)
+            invalid(field)
     try:
         occurred = int(datetime.fromisoformat(row['occurred']).timestamp())
     except ValueError:
-        abort(400)
+        invalid('occurred')
     if not 0 < occurred <= now + 60:
-        abort(400)
+        invalid('occurred')
     event = normalize(dict(kind='success' if eid == 4624 else 'failure',
                            simulated=False, ip=row['ip'], account=row['account']))
     return occurred, event
 
 
 def receive(conn, host, data):
-    if set(data) != {'hostname', 'events', 'health', 'build'} or data['hostname'] != host:
-        abort(400)
+    if set(data) != {'hostname', 'events', 'health', 'build'}:
+        invalid('batch')
+    if data['hostname'] != host:
+        invalid('hostname')
     rows, health = data['events'], data['health']
-    if (not isinstance(rows, list) or len(rows) > 16 or health not in ('ok', 'read_error', 'gap')
-            or (health == 'read_error' and rows)):
-        abort(400)
-    build = integer(data['build'], 1, 999999)
+    if not isinstance(rows, list) or len(rows) > 16:
+        invalid('events')
+    if health not in ('ok', 'read_error', 'gap') or (health == 'read_error' and rows):
+        invalid('health')
+    build = integer(data, 'build', 1, 999999)
     now = int(time.time())
     accepted = 0
     with conn:

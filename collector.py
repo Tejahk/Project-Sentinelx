@@ -129,11 +129,20 @@ def post(origin, route, token, data):
     # HTTPSConnection uses certificate and hostname verification and never follows redirects.
     conn = http.client.HTTPSConnection(origin.hostname, origin.port or 443, timeout=20)
     try:
-        conn.request('POST', '/api/' + route, json.dumps(data).encode(),
-                     {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+        headers = {'Content-Type': 'application/json'}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        conn.request('POST', '/api/' + route, json.dumps(data).encode(), headers)
         response = conn.getresponse()
         if response.status == 429 or response.status >= 500:
             raise OSError
+        if route == 'telemetry' and response.status == 401:
+            raise SystemExit('HTTP 401: device authentication failed. Check the original device '
+                             'secret and Live registration. An operator token cannot send telemetry.')
+        if route == 'collectors' and response.status == 409:
+            raise SystemExit('HTTP 409: hostname or secret already enrolled. Check Live registration.')
+        if route == 'collectors/rotate' and response.status == 403:
+            raise SystemExit('HTTP 403: rotation requires a named admin.')
         if route == 'telemetry' and response.status == 400:
             # Never display an arbitrary server response or rejected values.
             try:
@@ -241,6 +250,7 @@ def main():
     parser.add_argument('--extended', action='store_true', help='Include Security 4648 and 4688 process categories')
     parser.add_argument('--script-blocks', action='store_true', help='Include PowerShell 4104 metadata only')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--rotate', metavar='HOSTNAME', help='Replace a lost device secret as a named admin')
     mode.add_argument('--register', metavar='HOSTNAME')
     mode.add_argument('--hostname', metavar='HOSTNAME', help='Enrolled name if different from COMPUTERNAME')
     args = parser.parse_args()
@@ -250,17 +260,33 @@ def main():
         parser.error('Use an HTTPS origin only')
     if not sys.stdin.isatty():
         parser.error('Use a private interactive terminal')
-    if not args.register and sys.platform != 'win32':
+    if not (args.register or args.rotate) and sys.platform != 'win32':
         parser.error('Collection requires Windows')
-    host = (args.register or args.hostname or os.environ['COMPUTERNAME']).upper()
-    if args.hostname == '' or args.register == '' or not re.fullmatch('[A-Z0-9][A-Z0-9-]{0,62}', host):
+    host = (args.rotate or args.register or args.hostname or os.environ['COMPUTERNAME']).upper()
+    if '' in (args.rotate, args.hostname, args.register) or not re.fullmatch('[A-Z0-9][A-Z0-9-]{0,62}', host):
         parser.error('Invalid enrolled hostname')
     token = hidden_input('Dedicated device secret (64 lowercase hex characters): ')
     # Remove only boundary artifacts from clipboard copies.
-    token = token.strip(' \t\r\n\ufeff\u200b\xa0')
+    boundary = ' \t\r\n\ufeff\u200b\xa0'
+    token = token.strip(boundary)
     if not re.fullmatch('[a-f0-9]{64}', token):
         parser.error('Invalid device secret format')
-    if args.register:
+    if args.rotate:
+        if hidden_input('Confirm new device secret: ').strip(boundary) != token:
+            parser.error('Secrets do not match')
+        print(f'Replace the credential for {host} on {origin.netloc}. The old secret will stop working.')
+        username = input('Named admin username: ').strip()
+        session = post(origin, 'login', None, dict(username=username, password=hidden_input('Admin password: ')))
+        try:
+            post(origin, 'collectors/rotate', session['token'],
+                 dict(hostname=host, digest=hashlib.sha256(token.encode()).hexdigest()))
+            print('Credential rotated. Restart collection with the new device secret.')
+        finally:
+            try:
+                post(origin, 'logout', session['token'], {})
+            except (Exception, SystemExit):
+                print('Logout unconfirmed. Revoke admin sessions in System health.', file=sys.stderr)
+    elif args.register:
         analyst = hidden_input('Analyst token: ')
         post(origin, 'collectors', analyst, dict(hostname=host,
              digest=hashlib.sha256(token.encode()).hexdigest()))

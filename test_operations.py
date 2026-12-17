@@ -188,3 +188,70 @@ class Operations(unittest.TestCase):
             self.assertEqual(self.client.post('/api/telemetry',headers=auth,json=batch).status_code,401)
         result = self.client.post('/api/telemetry',headers={'Authorization':'Bearer '+device},json=batch)
         self.assertEqual(result.status_code,200)
+
+    def test_device_reenrollment_preserves_history(self):
+        import hashlib
+        from collector import redact
+
+        old, new = secrets.token_hex(32), secrets.token_hex(32)
+        route = '/api/collectors/rotate'
+
+        def body(key):
+            return dict(hostname='TEJA', digest=hashlib.sha256(key.encode()).hexdigest())
+
+        def batch(key):
+            row = redact(dict(event_id=4624, record_id=42, logon_type=2, account='synthetic',
+                              ip='192.0.2.7', occurred='2025-02-03T10:00:00.000000Z'), key.encode())
+            return self.client.post('/api/telemetry', headers={'Authorization':'Bearer '+key},
+                json=dict(hostname='TEJA',build=22631,health='ok',events=[row]))
+
+        self.assertEqual(self.client.post(route,headers=self.admin,json=body(new)).status_code,404)
+        self.assertEqual(self.client.post('/api/collectors',headers=self.admin,json=body(old)).status_code,201)
+        self.assertEqual(batch(old).json['accepted'],1)
+        def backup():
+            return self.client.post('/api/recovery/backup',headers=self.operator).data
+        before = backup()
+        with patch.dict(os.environ, SX_NAMED_ONLY='0'):
+            mixed = create_app().test_client()
+            shared = {'Authorization':'Bearer '+os.environ['SX_ANALYST']}
+            self.assertEqual(mixed.post(route,headers=shared,json=body(new)).status_code,403)
+        for secret in (old,os.environ['SX_BACKUP_TOKEN']):
+            self.assertEqual(self.client.post(route,headers={'Authorization':'Bearer '+secret},
+                                              json=body(new)).status_code,401)
+        self.assertEqual(batch(new).status_code,401)
+        self.assertEqual(self.client.post('/api/collectors',headers=self.admin,json=body(new)).status_code,409)
+        for header in [self.viewer,self.analyst,{'Authorization':'Bearer '+os.environ['SX_COLLECTOR']}]:
+            self.assertEqual(self.client.post(route,headers=header,json=body(new)).status_code,403)
+        self.assertEqual(self.client.post(route,headers=self.admin,json=body(os.environ['SX_ANALYST'])).status_code,400)
+        self.assertEqual(self.client.post(route,headers=self.admin,json=body(new)).status_code,200)
+        self.assertEqual(self.client.post(route,headers=self.admin,json=body(new)).status_code,409)
+        self.client = create_app().test_client()
+        self.assertEqual(batch(old).status_code,401)
+        self.assertEqual(batch(new).json['duplicates'],1)
+        viewer = self.login('guest')
+        data = self.client.get('/api/dashboard?simulated=0',headers=viewer).json
+        self.assertEqual((data['total'],data['collectors'][0]['accepted']),(1,1))
+        audit = self.client.get('/api/activity?simulated=0',headers=viewer).json['entries']
+        self.assertEqual(audit[0]['actor'],'lead · admin')
+        self.assertIn('rotated',audit[0]['action'])
+        for value in (old,new,body(new)['digest']):
+            self.assertFalse(value in str([audit,data]))
+
+        guard = backup()[:32].hex()
+        result = self.client.post('/api/recovery/restore',data=before,content_type='application/octet-stream',
+                                  headers=self.operator | {'X-Snapshot-Guard':guard})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(batch(old).status_code,401)
+        self.assertEqual(batch(new).json['duplicates'],1)
+
+    def test_named_soar_approval_audit(self):
+        self.seed()
+        path = '/api/playbooks?simulated=1'
+        preview = self.client.post(path,headers=self.analyst,json=dict(alert=1,playbook='escalate'))
+        decision = dict(run=preview.json['id'],decision='approve')
+        for headers, code in ((self.viewer,403),(self.admin,200),(self.analyst,409)):
+            self.assertEqual(self.client.post(path,headers=headers,json=decision).status_code,code)
+        case = self.client.get('/api/incidents/1',headers=self.viewer).json
+        self.assertEqual([a['actor'] for a in case['actions']],['lead · admin','alex · analyst'])
+        self.assertIn('Executed',case['actions'][0]['action'])
+        self.assertEqual((case['priority'],len(case['notes'])),('P1',1))

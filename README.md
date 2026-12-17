@@ -280,7 +280,52 @@ Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forw
 
 1. Enter the operator token and a separate high-entropy backup password of at least 20 characters. Download the encrypted .sx file. Verify the download and retain the password separately. Test restoration in an isolated environment before relying on it.
 2. To restore, pause collectors and all other writers. First download a new safety copy with the same password as the target. Select that current copy and the older target file, re-enter the token and password and confirm replacement. A changed database returns HTTP 409. Take another safety copy before retrying.
-3. After commit, verify both streams, incidents and device registrations. An older backup can reactivate a revoked device. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
+3. After commit, verify both streams, incidents and device registrations. Matching hostnames keep their current credential across restores. Hosts absent from the destination recover their backed-up credential, which may be stale or revoked. Review registrations before resuming collection. Collector checkpoints stay on the endpoints, so records newer than the backup may require separate recovery.
 4. Failed transactions roll back automatically. To undo a completed restore, download the now-current state and use it as the guard with the previous safety copy as the target. If the connection dropped, check the database before retrying.
 
 The snapshot limit is 16 MiB including SQLite pages. The restore request permits an additional 32 bytes for authentication. Existing API limits are unchanged. Free Render storage remains ephemeral. A first deploy or environment change can discard the old database before recovery is enabled. This feature cannot rescue records already lost.
+
+## Production verification and collector recovery
+
+Use an authorized Windows workstation, the reviewed collector from the deployed release and a private interactive PowerShell console. Stop the old collector first. Do not put credentials in commands, environment variables or screenshots.
+
+**Diagnose first.** In Live → System health, look for TEJA. During collection, application HTTP 401 means the Authorization bearer is malformed, missing or its SHA-256 digest does not match a registered device. An authenticated hostname mismatch returns 400. Registration uses a separate operator credential. A restore to an empty database can reinstate a previous digest. Check the origin and original device secret first. A 401 generated upstream may require checking that the proxy forwards Authorization.
+
+```powershell
+$Origin = 'https://project-sentinelx.onrender.com'
+py -3.12 --version
+Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction Stop | Out-Null
+py -3.12 .\collector.py $Origin --hostname TEJA
+```
+
+If TEJA is **missing**, verify the intended database and restore first if necessary. Only for a missing registration, use `py -3.12 .\collector.py $Origin --register TEJA`. A duplicate returns 409. Never change hostname just to bypass the conflict.
+
+**Existing registration with lost secret.** Requires this release on both server and trusted admin workstation. Keep a current encrypted backup. Confirm a named admin works over HTTPS (see Phase 5 setup, keep shared access enabled during transition). If TEJA is still failing with 401, use a password manager to generate and retain a new random 32-byte secret encoded as 64 lowercase hex characters. Run only on the trusted workstation.
+
+```powershell
+py -3.12 .\collector.py $Origin --rotate TEJA
+```
+
+Enter the new device secret twice, then the named admin username and password. The collector signs out its temporary session. Only named admins can rotate. This immediately replaces the digest and resets heartbeat status. Accepted counts and earlier events remain. New pseudonyms differ because the masking key changes. After rotation, take another backup. When restoring to an empty instance use the latest post-rotation backup. An older snapshot can reactivate the old secret on a fresh host.
+
+On TEJA, retain the original Windows profile and cursors. Run the following in the collector folder and enter only the new device secret.
+
+```powershell
+$Origin = 'https://project-sentinelx.onrender.com'
+py -3.12 .\collector.py $Origin --hostname TEJA
+```
+
+Wait for an acknowledged heartbeat. In a second PowerShell console on the authorized laptop, lock your own session with `rundll32.exe user32.dll,LockWorkStation` and unlock normally. If successful logon auditing is enabled, check the latest local record without displaying account data.
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} -MaxEvents 1 | Select-Object RecordId,TimeCreated
+```
+
+Check Live → System health for a recent heartbeat, then Threat Hunting for TEJA and 4624. Compare record ID and time. A heartbeat alone does not establish event ingestion. Do not induce failures or clear logs.
+
+**Remaining hosted checks**
+
+- Sign in separately as viewer, analyst and admin. Verify read-only versus edit and admin controls. Use an approved simulated incident to dry-run and approve a triage playbook once. Verify one execution, note and named audit trail. Resolve with a note and check the SLA, metrics and PDF/CSV. Do not modify live incidents for a drill.
+- Request guidance for a simulated case and check for an uncached Gemini result. Check VirusTotal and AbuseIPDB separately in Threat Intelligence with a public IP you control and are authorized to submit. Check service status. Local fallback and cached responses cannot establish current provider availability.
+- For a free-tier database option, check Neon Free availability, use the direct PostgreSQL URL in `SX_POSTGRES_URL` and build with `pip install -r requirements-postgres.txt`. Follow Phase 5 backup and migration steps. For notifications, use an approved Slack incoming webhook on a free workspace if permitted, setting only `SX_WEBHOOK_URL` as a secret. For SMTP on hosts allowing port 465, a free Brevo SMTP account with implicit TLS is another option. Check current provider quotas and plan restrictions. Verify delivery only in an isolated test deployment.
+- Verify encrypted restore on an isolated instance with matching signing key and external integrations disabled. Do not overwrite production as a test.

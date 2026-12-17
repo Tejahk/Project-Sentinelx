@@ -120,6 +120,8 @@ function renderSummary(data) {
 }
 
 async function openCase(id) {
+  // A failed dashboard request must never leave the previous editor bound to this ID.
+  clearCase()
   selected = id
   $('caseSearch').value = $('caseState').value = ''
   await navigate('incidents')

@@ -34,8 +34,9 @@ function action(fn) {
   }
 }
 async function inspect(alert) {
+  const started = revision
   const item = await api('incidents/' + alert.id)
-  if (String(item.simulated) !== $('source').value) return
+  if (started !== revision || String(item.simulated) !== $('source').value) return
   selected = item.id
   $('report').hidden = role !== 'analyst'
   $('priority').value = item.priority

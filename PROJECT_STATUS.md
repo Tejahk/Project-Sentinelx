@@ -19,3 +19,9 @@
 ## Cloud deployment preparation
 - PR #1 merged. README.md now covers one DigitalOcean Ubuntu Droplet, private persistent SQLite, systemd role secrets, Gunicorn, Nginx rate limits, TLS renewal and verification.
 - Seven local tests passed and deployment commands passed Bash syntax validation. No application or dependency changes. No production credentials created or services purchased. Deployment and live checks await approval.
+
+## Phase 1 — Windows telemetry
+- Backend milestone — app.py, telemetry.py, schema.sql and detection.py add analyst registration, device authentication, heartbeat, transactional replay protection and event-time correlation. Client and verification pending.
+- Collector and dashboard milestone — collector.py reads Security 4624/4625, masks identifiers, posts HTTPS batches and tracks acknowledged record IDs. static/index.html and static/ui.js show heartbeat and live polling without replacing investigation drafts. Verification pending.
+- Verification — test_telemetry.py plus existing suite passed 12/12. Local HTTPS collector transport with synthetic records accepted 16, then deduplicated all 16 after Gunicorn restart on the same SQLite file. Chromium observed record 17 via polling with a draft preserved. Existing simulated incident workflow passed. README.md includes PowerShell enrollment and persistence checks.
+- Outstanding acceptance — no authorized Windows laptop, hosted origin or production disk available here. PowerShell event reading and production durability remain unverified. Next deploy the reviewed version after approval, confirm private persistent storage, enroll the approved laptop and verify a real 4624 in Live events before and after restart.

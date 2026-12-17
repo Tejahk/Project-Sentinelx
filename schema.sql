@@ -14,3 +14,15 @@ CREATE TABLE IF NOT EXISTS notes(
  ts INTEGER NOT NULL, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history ON notes(alert,id);
+
+CREATE TABLE IF NOT EXISTS collectors(
+ hostname TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL, seen INTEGER,
+ health TEXT NOT NULL DEFAULT 'pending', build INTEGER, accepted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS windows_events(
+ event INTEGER PRIMARY KEY REFERENCES events(id),
+ hostname TEXT NOT NULL REFERENCES collectors(hostname),
+ record_id INTEGER NOT NULL, event_id INTEGER NOT NULL, occurred TEXT NOT NULL,
+ logon_type INTEGER NOT NULL, received INTEGER NOT NULL,
+ UNIQUE(hostname, record_id, occurred)
+);

@@ -1,0 +1,93 @@
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from app import create_app
+from collector import deliver, redact
+
+
+class Windows(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.keys = {role: secrets.token_hex(32) for role in ('ANALYST', 'VIEWER', 'COLLECTOR')}
+        self.enterContext(patch.dict(os.environ, {'SX_' + k: v for k, v in self.keys.items()},
+                                     SX_DB=str(self.root / 'events.db')))
+        self.client = create_app().test_client()
+        self.secret = secrets.token_hex(32)
+        self.device = {'Authorization': 'Bearer ' + self.secret}
+        self.admin = {'Authorization': 'Bearer ' + self.keys['ANALYST']}
+        self.registration = dict(hostname='LAB-01', digest=hashlib.sha256(self.secret.encode()).hexdigest())
+        self.assertEqual(self.client.post('/api/collectors', json=self.registration,
+                                          headers=self.admin).status_code, 201)
+
+    def event(self, i, eid=4625, minute=0):
+        return redact(dict(event_id=eid, record_id=i, logon_type=3,
+                           occurred=f'2025-02-03T10:{minute:02d}:{i:02d}.123456Z',
+                           account='Synthetic', ip='192.0.2.7'), self.secret.encode())
+
+    def send(self, rows, **changes):
+        data = dict(hostname='LAB-01', build=22631, events=rows, health='ok')
+        return self.client.post('/api/telemetry', headers=self.device, json=data | changes)
+
+    def dashboard(self, sim=0):
+        return self.client.get('/api/dashboard?simulated=' + str(sim), headers=self.admin).json
+
+    def test_authorization(self):
+        for role in ('VIEWER', 'COLLECTOR'):
+            headers = {'Authorization': 'Bearer ' + self.keys[role]}
+            self.assertEqual(self.client.post('/api/collectors', headers=headers,
+                                              json=self.registration).status_code, 403)
+        for headers in ({}, self.admin, {'Authorization': 'Bearer ' + secrets.token_hex(32)}):
+            self.assertEqual(self.client.post('/api/telemetry', headers=headers, json={}).status_code, 401)
+        self.assertEqual(self.client.get('/api/dashboard', headers=self.device).status_code, 401)
+        self.assertEqual(self.send([], hostname='OTHER').status_code, 400)
+        self.assertEqual(self.client.post('/api/collectors', headers=self.admin,
+                                          json=self.registration).status_code, 409)
+
+    def test_replay_restart_and_detection(self):
+        rows = [self.event(i) for i in range(1, 6)]
+        self.assertEqual(self.send(rows).json, {'accepted': 5, 'duplicates': 0})
+        self.client = create_app().test_client()
+        self.assertEqual(self.send(rows).json, {'accepted': 0, 'duplicates': 5})
+        result = self.dashboard()
+        self.assertEqual(result['total'], 5)
+        self.assertCountEqual([a['rule'] for a in result['alerts']], ['Brute force', 'Repeated failures'])
+        self.assertEqual(result['events'][0]['occurred'], rows[-1]['occurred'])
+        self.assertEqual(result['events'][0]['hostname'], 'LAB-01')
+        self.assertEqual(self.dashboard(1)['total'], 0)
+        for value in ('Synthetic', '192.0.2.7', self.secret, self.registration['digest']):
+            self.assertNotIn(value, str(result))
+
+    def test_event_time_and_heartbeat(self):
+        self.send([self.event(1), self.event(2), self.event(3, minute=6), self.event(4, 4624, 6)])
+        self.assertEqual(self.dashboard()['alerts'], [])
+        self.assertEqual(self.dashboard()['events'][0]['kind'], 'success')
+        with patch('time.time', return_value=200):
+            self.send([], health='read_error')
+            c = self.dashboard()['collectors'][0]
+            self.assertEqual((c['seen'], c['online'], c['accepted'], c['health']), (200, 1, 4, 'read_error'))
+        self.assertFalse(self.dashboard()['collectors'][0]['online'])
+
+    def test_atomic_validation(self):
+        for change in [dict(record_id=True), dict(event_id=1), dict(ip='192.0.2.7'),
+                       dict(account='raw'), dict(occurred='bad'), dict(message='forbidden')]:
+            self.assertEqual(self.send([self.event(1), self.event(2) | change]).status_code, 400)
+        self.assertEqual(self.send([self.event(1)] * 17).status_code, 400)
+        self.assertEqual(self.dashboard()['total'], 0)
+
+    def test_lost_ack(self):
+        checkpoint = self.root / 'test.cursor'
+        batch = {'events': [self.event(1)]}
+        def lost(data):
+            self.send(data['events'])
+            raise TimeoutError
+        with self.assertRaises(TimeoutError):
+            deliver(lost, batch, checkpoint, 1)
+        self.assertFalse(checkpoint.exists())
+        deliver(lambda data: self.send(data['events']).json, batch, checkpoint, 1)
+        self.assertEqual(checkpoint.read_text(), '1')
+        self.assertEqual(self.dashboard()['total'], 1)

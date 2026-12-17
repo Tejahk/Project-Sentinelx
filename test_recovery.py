@@ -164,3 +164,19 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.restore(old,self.backup()).status_code,200)
         self.assertEqual(self.db.execute('SELECT priority FROM case_priority').fetchone()[0],'P1')
         self.assertFalse(self.db.execute('SELECT * FROM playbook_runs').fetchall())
+
+    def test_approval_cannot_replay_after_restore(self):
+        self.seed()
+        headers = {'Authorization': 'Bearer ' + os.environ['SX_ANALYST']}
+        def submit(**body):
+            return self.client.post('/api/playbooks?simulated=0', headers=headers, json=body)
+
+        before = self.backup()
+        run = submit(alert=1, playbook='triage').json['id']
+        self.assertEqual(submit(run=run, decision='approve').status_code, 200)
+        self.assertEqual(self.restore(before, self.backup()).status_code, 200)
+        new = submit(alert=1, playbook='escalate').json['id']
+        self.assertEqual(submit(run=run, decision='approve').status_code, 404)
+        self.assertEqual(self.db.execute('SELECT state FROM playbook_runs WHERE id=?',
+                                         (new,)).fetchone()[0], 'Pending')
+        self.assertEqual(submit(run=new, decision='approve').status_code, 200)

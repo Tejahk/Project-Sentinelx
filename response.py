@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import json
+import secrets
 import time
 
 from flask import Blueprint, abort, request
@@ -78,9 +79,12 @@ def decide(conn, sim, data):
             if not isinstance(book, str) or book not in PLAYBOOKS:
                 abort(400)
             preview, fingerprint = plan(conn, case, book)
-            run = conn.execute("""INSERT INTO playbook_runs
-                (alert,playbook,preview,fingerprint,created,state) VALUES(?,?,?,?,?,'Pending')""",
-                (case['id'], book, preview, fingerprint, now)).lastrowid
+            # Restores rewind SQLite row IDs. Use a fresh browser-safe integer
+            # so stale approvals cannot target a new run at the same position.
+            run = secrets.randbelow(2**53 - 1) + 1
+            conn.execute("""INSERT INTO playbook_runs
+                (id,alert,playbook,preview,fingerprint,created,state) VALUES(?,?,?,?,?,?,'Pending')""",
+                (run, case['id'], book, preview, fingerprint, now))
             audit(conn, sim, f'Dry run #{run} · {book}', case['id'])
             return {'id': run, 'preview': preview}, 201
 
@@ -148,7 +152,7 @@ def install(app, db, payload):
         rows = conn.execute("""SELECT r.id,r.alert,r.playbook,r.preview,r.created,r.finished,
             CASE WHEN r.state='Pending' AND r.created<=? THEN 'Expired' ELSE r.state END state
             FROM playbook_runs r JOIN alerts a ON a.id=r.alert JOIN events e ON e.id=a.event
-            WHERE e.simulated=? ORDER BY r.id DESC LIMIT 100""", (int(time.time())-900, sim))
+            WHERE e.simulated=? ORDER BY r.created DESC,r.id DESC LIMIT 100""", (int(time.time())-900, sim))
         return dict(books=PLAYBOOKS, runs=list(map(dict, rows)))
 
     @bp.patch('/notifications/<int:aid>')

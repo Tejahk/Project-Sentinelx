@@ -16,24 +16,24 @@ import time
 from urllib.parse import urlsplit
 
 
-# Only selected Security fields leave PowerShell. Do not request rendered messages.
+# Only selected fields leave PowerShell. Never request rendered messages or script text.
 READ = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$last = [long]$env:SX_CURSOR
-$top = (Get-WinEvent -LogName Security -MaxEvents 1).RecordId
+function Read-Channel($channel, [long]$last, $ids) {
+$top = (Get-WinEvent -LogName $channel -MaxEvents 1).RecordId
 $gap = $false
 if ($last -ge 0) {
-    $oldest = (Get-WinEvent -LogName Security -Oldest -MaxEvents 1).RecordId
+    $oldest = (Get-WinEvent -LogName $channel -Oldest -MaxEvents 1).RecordId
     if ($last -gt $top -or $last -lt ($oldest - 1)) {
         $last = $oldest - 1
         $gap = $true
     }
 }
-$filter = "*[System[(EventID=4624 or EventID=4625) and EventRecordID <= $top"
+$filter = "*[System[($ids) and EventRecordID <= $top"
 if ($last -ge 0) { $filter += " and EventRecordID > $last" }
 $filter += "]]"
-$params = @{LogName='Security'; FilterXPath=$filter; MaxEvents=16; Oldest=$true}
+$params = @{LogName=$channel; FilterXPath=$filter; MaxEvents=16; Oldest=$true}
 if ($last -lt 0) { $params.MaxEvents=1; $params.Oldest=$false }
 try { $items = @(Get-WinEvent @params) }
 catch {
@@ -41,29 +41,67 @@ catch {
     $items = @()
 }
 $rows = @(foreach ($item in $items) {
+    if ($item.Id -eq 4104) {
+        if ($item.ProcessId -eq $PID) { continue }
+        # Metadata only. Do not render this event or read its Properties.
+        @{
+            record_id=$item.RecordId
+            event_id=4104
+            occurred=$item.TimeCreated.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", [cultureinfo]::InvariantCulture)
+            logon_type=0
+            account=[string]$item.UserId
+            ip='-'
+        }
+        continue
+    }
     $fields = @{}
     foreach ($field in ([xml]$item.ToXml()).Event.EventData.Data) {
         $fields[$field.Name] = $field.InnerText
     }
-    @{
+    $account = $fields.TargetDomainName + '\' + $fields.TargetUserName
+    $category = $null
+    if ($item.Id -eq 4688) {
+        $account = $fields.SubjectDomainName + '\' + $fields.SubjectUserName
+        $category = 'process'
+        if ([IO.Path]::GetFileName($fields.NewProcessName) -in @('powershell.exe','pwsh.exe','powershell_ise.exe')) {
+            # Skip PowerShell readers started by this collector.
+            if ($fields.ProcessId -and [long]$fields.ProcessId -eq [long]$env:SX_READER_PARENT) { continue }
+            $category = 'powershell'
+        }
+    }
+    $row = @{
         record_id=$item.RecordId
         event_id=$item.Id
         occurred=$item.TimeCreated.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", [cultureinfo]::InvariantCulture)
         logon_type=[int]$fields.LogonType
-        account=($fields.TargetDomainName + '\' + $fields.TargetUserName)
+        account=$account
         ip=$fields.IpAddress
     }
+    if ($category) { $row.process_class = $category }
+    $row
 })
-if ($rows.Count -eq 16) { $top=$rows[-1].record_id }
-@{cursor=$top; rows=$rows; gap=$gap} | ConvertTo-Json -Depth 4 -Compress
+if ($items.Count -eq 16) { $top=$items[-1].RecordId }
+@{cursor=$top; rows=$rows; gap=$gap}
+}
+$ids = 'EventID=4624 or EventID=4625'
+if ($env:SX_EXTENDED -eq '1') { $ids += ' or EventID=4648 or EventID=4688' }
+$page = Read-Channel 'Security' $env:SX_CURSOR $ids
+if ($env:SX_SCRIPT_CURSOR) {
+    try {
+        $page.scripts = Read-Channel 'Microsoft-Windows-PowerShell/Operational' $env:SX_SCRIPT_CURSOR 'EventID=4104'
+    } catch { $page.scripts = $null }
+}
+$page | ConvertTo-Json -Depth 5 -Compress
 """
 
 
-def read_security(cursor):
+def read_security(cursor, extended=False, script_cursor=None):
     shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     result = subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-Command', READ],
                             capture_output=True, check=True, timeout=45,
-                            env={**os.environ, 'SX_CURSOR': str(cursor)})
+                            env={**os.environ, 'SX_CURSOR': str(cursor),
+                                 'SX_SCRIPT_CURSOR': '' if script_cursor is None else str(script_cursor),
+                                 'SX_EXTENDED': str(int(extended)), 'SX_READER_PARENT': str(os.getpid())})
     return json.loads(result.stdout.decode('utf-8-sig'))
 
 
@@ -77,8 +115,14 @@ def redact(row, key):
     except ValueError:
         source = 'local-or-unknown'
     masked = tag('ip:' + source)
-    return {**row, 'account': 'u-' + tag('user:' + row['account'].casefold())[:32],
-            'ip': 'fd00' + ''.join(':' + masked[i:i+4] for i in range(0, 28, 4))}
+    clean = {k: row[k] for k in ('event_id', 'record_id', 'occurred', 'logon_type')}
+    if row['event_id'] == 4688:
+        if row.get('process_class') not in ('powershell', 'process'):
+            raise ValueError
+        clean['process_class'] = row['process_class']
+    clean['account'] = 'u-' + tag('user:' + row['account'].casefold())[:32]
+    clean['ip'] = 'fd00' + ''.join(':' + masked[i:i+4] for i in range(0, 28, 4))
+    return clean
 
 
 def post(origin, route, token, data):
@@ -119,39 +163,51 @@ def deliver(send, batch, checkpoint, cursor):
         temp.replace(checkpoint)
 
 
-def collect(origin, host, token):
+def collect(origin, host, token, extended=False, scripts=False):
     root = Path(os.environ['LOCALAPPDATA']) / 'SentinelX'
     root.mkdir(exist_ok=True)
     name = hashlib.sha256((origin.netloc + '/' + host).encode()).hexdigest()
     checkpoint = root / (name + '.cursor')
-    cursor = int(checkpoint.read_text('ascii')) if checkpoint.exists() else -1
+    script_path = root / (name + '-ps.cursor')
+
+    def position(path):
+        return int(path.read_text('ascii')) if path.exists() else -1
     build = int(platform.win32_ver()[1].split('.')[2])
     key = token.encode()
     delay = 2
     while True:
         try:
-            page = read_security(cursor)
-            events = [redact(row, key) for row in page['rows']]
-            next_cursor = page['cursor']
-            health = 'gap' if page['gap'] else 'ok'
+            page = read_security(position(checkpoint), extended, position(script_path) if scripts else None)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError):
-            events, next_cursor, health = [], None, 'read_error'
-            print('Security log read failed. Check Event Log Readers access.', flush=True)
-        batch = dict(hostname=host, events=events, health=health, build=build)
-        while True:
+            page = None
+        pages = [(checkpoint, page)]
+        if scripts and page:
+            pages.append((script_path, page.get('scripts')))
+        backlog = False
+        for path, part in pages:
             try:
-                deliver(lambda body: post(origin, 'telemetry', token, body),
-                        batch, checkpoint, next_cursor)
-                break
-            except (OSError, http.client.HTTPException, ValueError):
-                print(f'Delivery or checkpoint failed. Retrying in {delay}s.', flush=True)
-                time.sleep(delay)
-                delay = min(delay * 2, 60)
-        if next_cursor is not None:
-            cursor = next_cursor
-        delay = 2
-        print(f'{health} · {len(events)} events acknowledged', flush=True)
-        time.sleep(1 if len(events) == 16 else 15)
+                if not part:
+                    raise ValueError
+                events = [redact(row, key) for row in part['rows']]
+                next_cursor = part['cursor']
+                health = 'gap' if part['gap'] else 'ok'
+            except (ValueError, KeyError, TypeError):
+                events, next_cursor, health = [], None, 'read_error'
+                print('Event log read failed. Check channel and access.', flush=True)
+            batch = dict(hostname=host, events=events, health=health, build=build)
+            while True:
+                try:
+                    deliver(lambda body: post(origin, 'telemetry', token, body),
+                            batch, path, next_cursor)
+                    break
+                except (OSError, http.client.HTTPException, ValueError):
+                    print(f'Delivery or checkpoint failed. Retrying in {delay}s.', flush=True)
+                    time.sleep(delay)
+                    delay = min(delay * 2, 60)
+            delay = 2
+            backlog |= len(events) == 16
+            print(f'{health} · {len(events)} events acknowledged', flush=True)
+        time.sleep(1 if backlog else 15)
 
 
 def hidden_input(prompt):
@@ -182,6 +238,8 @@ def hidden_input(prompt):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('origin')
+    parser.add_argument('--extended', action='store_true', help='Include Security 4648 and 4688 process categories')
+    parser.add_argument('--script-blocks', action='store_true', help='Include PowerShell 4104 metadata only')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--register', metavar='HOSTNAME')
     mode.add_argument('--hostname', metavar='HOSTNAME', help='Enrolled name if different from COMPUTERNAME')
@@ -208,7 +266,7 @@ def main():
              digest=hashlib.sha256(token.encode()).hexdigest()))
         print('Registered')
     else:
-        collect(origin, host, token)
+        collect(origin, host, token, args.extended, args.script_blocks)
 
 
 if __name__ == '__main__':

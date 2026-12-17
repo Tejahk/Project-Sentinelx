@@ -13,6 +13,7 @@ import telemetry
 import hunting
 import recovery
 import workspace
+import response as incident_response
 
 
 def create_app():
@@ -64,7 +65,8 @@ def create_app():
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             if not g.role:
                 abort(401)
-            if request.endpoint in ('register', 'report'):
+            if (request.endpoint in ('register', 'report') or
+                    (request.blueprint == 'response' and request.method != 'GET')):
                 allowed = ('analyst',)
             elif request.endpoint == 'search_events':
                 allowed = ('viewer', 'analyst')
@@ -126,9 +128,10 @@ def create_app():
         events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
             w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
             WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
-        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,
+        alerts = conn.execute('''SELECT a.*, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,n.created AS notification,
             COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
             FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
+            LEFT JOIN notifications n ON n.alert=a.id AND n.acknowledged IS NULL
             LEFT JOIN case_priority p ON p.alert=a.id WHERE e.simulated=?
             ORDER BY a.status='Resolved', a.id DESC''', (sim,))
         collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
@@ -194,4 +197,5 @@ def create_app():
 
     recovery.install(app, db, path, keys)
     hunting.install(app, db, payload)
+    incident_response.install(app, db, payload)
     return app

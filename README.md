@@ -29,6 +29,24 @@ In Incidents, review the expandable evidence and notes, then pivot from the rela
 
 Endpoints shows Windows heartbeat and ingestion health in the live stream. Activity audit lists the last 200 recorded changes and report exports by stream. Shared tokens identify roles only. This is an operational history in SQLite and is replaced during recovery.
 
+## Phase 4 operations
+
+The existing build and start commands apply. Back up SQLite before updating. No new packages are needed. Configure optional credentials only in the server secret manager or Render Environment. Leave unused keys unset. Changing Render settings can replace the free instance and its local SQLite file.
+
+| Server variable | Enables |
+|---|---|
+| `SX_OPENAI_KEY` | Optional OpenAI guidance via Chat Completions with gpt-4o-mini |
+| `SX_VT_KEY` | VirusTotal v3 IP analysis statistics |
+| `SX_ABUSEIPDB_KEY` | AbuseIPDB v2 confidence and 90-day report count |
+
+**AI Copilot.** An analyst chooses an incident. The local briefing shows the stored reason, risk, technique, counts, time span and up to ten recent evidence references. Optional guidance sends a fixed public rule description only. The model produces interpretations for single and multiple sources. The server selects one locally using distinct stored source identifiers. Masking and missing addresses can affect those counts. No event records, notes, hostnames, addresses, user identifiers or incident IDs enter the prompt. AI output is advisory and never executed. Missing keys, errors and quotas leave a labelled non-AI briefing.
+
+**Threat Intelligence.** Only submit an independently sourced, authorized public IP. The lookup form never imports events or local indicators. The server rejects private, masked, reserved and non-IP input. Each configured provider receives the manually entered IP. Results are limited to numeric reputation data. Missing results do not imply safety. All integrations use fixed HTTPS hosts, a six-second socket timeout and a shared limit per provider of four outbound requests per minute per worker. Successful public results and generic guidance are cached in memory for 15 minutes. Failures are cached for 30 seconds and quota errors for 60 seconds. The cache and rate limits reset on restart. Provider usage can incur charges.
+
+**SOAR.** Select an active incident and preview a triage or escalation playbook. Dry runs write only history and audit entries. Review the preview before explicitly approving or cancelling. Approval starts investigation and adds a summary note. Escalation also sets P1. No endpoint commands, external tickets, blocks or destructive actions are performed. A pending run expires after 15 minutes, case changes or restoration. The analyst role can both preview and approve. Shared tokens cannot enforce separation between two individuals. The page shows the latest 100 runs per stream.
+
+**Notifications.** Newly created high-severity incidents appear in the command center’s notification panel. Repeated matches on an existing incident do not send duplicates. Analyst acknowledgment is shared. Historical alerts are not backfilled.
+
 ## Modules and interview guide
 
 - **app.py** checks distinct bearer tokens and role permissions on the server. Viewers read, collectors ingest and analysts do both plus incident updates. A case starts with each alert. Updating its state and appending a note share one transaction.
@@ -163,7 +181,7 @@ systemctl restart sentinel
 
 ## Windows live telemetry
 
-**Server first.** Deploy the release containing collector.py through the existing Gunicorn service after backing up SQLite. Startup creates the two additional tables in the existing database. Keep the three existing role tokens unchanged. Require a trusted HTTPS origin and restrict access to authorized devices. Keep request bodies and Authorization headers out of proxy logs.
+**Server first.** Deploy the release containing collector.py through the existing Gunicorn service after backing up SQLite. Startup creates missing tables in the existing database. Keep the three existing role tokens unchanged. Require a trusted HTTPS origin and restrict access to authorized devices. Keep request bodies and Authorization headers out of proxy logs.
 
 **1. Prepare the authorized laptop.** Use a non-personal Windows computer name approved for display to all dashboard viewers. Use a standard account with permission to read Security events, typically via Event Log Readers. Have the administrator confirm success and failure auditing for Logon. In Windows PowerShell install Python if needed, reopen PowerShell, then check access without printing event contents.
 
@@ -192,6 +210,18 @@ Press Ctrl+C to stop. First run sends the latest available Security 4624 or 4625
 
 The device sends hostname, record ID, event ID, UTC time, logon type and device-specific keyed pseudonyms for account and source IP. Raw names, original addresses, XML and rendered messages stay local. Masked addresses are identifiers, never network targets. Missing addresses share a local/unknown identifier, which can group unrelated local activity. Device-specific identifiers limit correlation to that device. Treat the remaining metadata as sensitive.
 
+**Optional additional channels.** Upgrade the server before the collector. Stop the previous collector and run the updated file with the same registration and device secret. Either flag may be omitted.
+
+```powershell
+py -3.12 .\collector.py https://project-sentinelx.onrender.com --hostname LAB-01 --extended --script-blocks
+```
+
+Replace LAB-01 with the enrolled name. Use only authorized audit channels. The default continues reading 4624 and 4625. Enable Audit Process Creation and applicable logon auditing for `--extended`. Security 4688 is classified locally as a PowerShell launch or another process start. Security 4648 records explicit credential attempts, not confirmed successes. The collector discards executable paths and command lines.
+
+`--script-blocks` requires read access to Microsoft-Windows-PowerShell/Operational and existing script block logging. It reads 4104 metadata only, using a separate checkpoint. Script text stays off the wire. Local Windows logs may themselves contain sensitive data. Record counts can include fragments of one script or legitimate automation.
+
+The live-only rules default to 80 other process starts, 8 PowerShell launches, 30 script block records or 5 explicit credential attempts per masked identity over five minutes. Tune these thresholds to the endpoint baseline. The existing Security checkpoint advances with the enabled channels, so later enabling an event type does not backfill older records.
+
 **4. Verify before relying on the deployment.** Select **Live events**. Confirm Online, last seen and healthy ingestion. A read_error means the log query failed. A collector becomes offline after 90 seconds without contact. Lock and unlock the laptop normally. With successful logon auditing enabled, confirm a new 4624 for its hostname and timestamp. No sample loading is needed.
 
 On the server verify the configured database sits on a persistent disk. For the documented Droplet layout run the following during an approved maintenance window. Record a visible event's hostname, record ID and UTC time before restarting.
@@ -209,7 +239,7 @@ Confirm directory mode 700 and owner sentinel. Confirm the same record and regis
 Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
 
 - `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
-- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2 or Phase 3 schema. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2, 3 or 4 schema. Phase 2 and 3 restores clear playbook history and notifications. Pending approvals always expire on restore. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
 
 Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
 

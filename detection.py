@@ -90,6 +90,8 @@ def store_event(db, normalized, now):
                 VALUES(?,?,?,?,?)""", (event, name, severity, reason, now)).lastrowid
             db.execute("""INSERT INTO findings(alert,simulated,rule,subject,last_ts,risk,technique)
                           VALUES(?,?,?,?,?,?,?)""", (aid, sim, name, subject, now, risk, rule['technique']))
+            if severity == 'High':
+                db.execute('INSERT INTO notifications(alert,created) VALUES(?,?)', (aid, int(time.time())))
             created.append(name)
         db.executemany('INSERT OR IGNORE INTO evidence VALUES(?,?)',
                        [(aid, i) for i in set(ids + [event])])
@@ -104,11 +106,21 @@ class Rule:
     distinct: str | None
     threshold: int
     weight: int
-    technique: str
+    technique: str | None
     description: str
 
 
+WINDOWS_KINDS = ('process', 'powershell', 'explicit', 'script_block')
+
 CATALOG = (
+    Rule('Process burst', 'process', 'account', None, 80, 45, None,
+         'Process starts by one masked account'),
+    Rule('PowerShell script activity', 'script_block', 'account', None, 30, 45, 'T1059.001',
+         'PowerShell script block records for one masked identity'),
+    Rule('PowerShell burst', 'powershell', 'account', None, 8, 65, 'T1059.001',
+         'PowerShell process starts by one masked account'),
+    Rule('Repeated explicit credentials', 'explicit', 'account', None, 5, 65, 'T1078',
+         'Explicit credential attempts targeting one masked account'),
     Rule('Repeated failures', 'failure', 'account', None, 3, 40, 'T1110', 'Failures for one account'),
     Rule('Brute force', 'failure', 'ip', None, 5, 70, 'T1110', 'Failures from one IP'),
     Rule('Suspicious IP', 'failure', 'ip', 'account', 3, 65, 'T1110', 'Distinct failed accounts per IP'),
@@ -122,7 +134,7 @@ CATALOG = (
 def configured(db, sim):
     overrides = {r['rule']: r for r in db.execute('SELECT * FROM rule_settings WHERE simulated=?', (sim,))}
     for rule in CATALOG:
-        if not sim and rule.trigger == 'port':
+        if (not sim and rule.trigger == 'port') or (sim and rule.trigger in WINDOWS_KINDS):
             continue
         setting = overrides.get(rule.name)
         yield vars(rule) | {

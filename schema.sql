@@ -67,3 +67,14 @@ CREATE TABLE IF NOT EXISTS activity(
  actor TEXT NOT NULL, action TEXT NOT NULL, alert INTEGER REFERENCES alerts(id)
 );
 CREATE INDEX IF NOT EXISTS activity_source ON activity(simulated,id);
+
+CREATE TABLE IF NOT EXISTS playbook_runs(
+ id INTEGER PRIMARY KEY, alert INTEGER NOT NULL REFERENCES alerts(id),
+ playbook TEXT NOT NULL, preview TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ created INTEGER NOT NULL, finished INTEGER, state TEXT NOT NULL
+ CHECK(state IN ('Pending','Executed','Cancelled','Expired'))
+);
+CREATE TABLE IF NOT EXISTS notifications(
+ alert INTEGER PRIMARY KEY REFERENCES alerts(id), created INTEGER NOT NULL,
+ acknowledged INTEGER
+);

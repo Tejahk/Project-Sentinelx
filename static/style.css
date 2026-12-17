@@ -130,3 +130,9 @@ summary span,summary small{margin-right:8px}
 #results summary small{min-width:60px}
 #results summary span:nth-child(3){min-width:106px}
 #results details:hover{background:#132135}
+#notices{background:#271c2a;border:1px solid #76384d;border-radius:8px;padding:3px 14px;margin-bottom:14px}
+#notices summary{color:#ff9eb1;font-weight:600}
+#notices .bar,.run .bar{margin:10px 0}
+.run{padding:16px 0;border-top:1px solid var(--line);margin-top:12px}
+#desk .controls label{min-width:0}
+#desk :is(#copilot,#intel,#soar) p{max-width:86ch}

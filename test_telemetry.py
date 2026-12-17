@@ -104,3 +104,38 @@ class Windows(unittest.TestCase):
         self.assertEqual([e['record_id'] for e in case['evidence']], [1, 2, 3])
         for private in ('Synthetic', '192.0.2.7', self.secret, self.registration['digest']):
             self.assertNotIn(private, str([case, live]))
+
+    def test_extended_channel_and_privacy(self):
+        for n, (eid, kind, name) in enumerate([
+            (4688,'process','Process burst'), (4688,'powershell','PowerShell burst'),
+            (4648,'explicit','Repeated explicit credentials'), (4104,'script_block','PowerShell script activity')
+        ]):
+            settings = dict(name=name, threshold=2, seconds=120)
+            self.assertEqual(self.client.patch('/api/catalog/rules?simulated=0',
+                headers=self.admin, json=settings).status_code,200)
+            rows = []
+            for i in (1,2):
+                raw = dict(event_id=eid, record_id=n*10+i, logon_type=0,
+                           occurred=f'2025-02-03T10:00:{n*10+i:02d}.000000Z',
+                           account='private', ip='-', script_text='sensitive', path='sensitive')
+                if eid == 4688:
+                    raw['process_class'] = kind
+                rows.append(redact(raw,self.secret.encode()))
+            self.assertNotIn('sensitive',str(rows))
+            self.assertEqual(self.send([rows[0] | {'path':'private'}]).status_code,400)
+            self.assertEqual(self.send(rows[:1]).json['accepted'],1)
+            self.assertNotIn(name,[a['rule'] for a in self.dashboard()['alerts']])
+            self.assertEqual(self.send(rows).json,dict(accepted=1,duplicates=1))
+            self.assertEqual(self.dashboard()['events'][0]['kind'],kind)
+            self.assertIn(name,[a['rule'] for a in self.dashboard()['alerts']])
+            self.assertFalse(self.dashboard(1)['events'])
+
+    def test_separate_channel_checkpoints(self):
+        from collector import collect, urlsplit
+        page = dict(rows=[self.event(1)], gap=False, cursor=19,
+                    scripts=dict(rows=[self.event(2,4104)], gap=False, cursor=7))
+        with patch.dict(os.environ, LOCALAPPDATA=str(self.root)),              patch('collector.platform.win32_ver',return_value=('11','10.0.22631')),              patch('collector.read_security',side_effect=[page,KeyboardInterrupt]) as read,              patch('collector.time.sleep'),patch('builtins.print'),              patch('collector.post',return_value={'accepted':1,'duplicates':0}) as post:
+            with self.assertRaises(KeyboardInterrupt):
+                collect(urlsplit('https://localhost'), 'LAB-01', self.secret, True, True)
+            self.assertEqual(post.call_count,2)
+            self.assertEqual(read.call_args.args,(19,True,7))

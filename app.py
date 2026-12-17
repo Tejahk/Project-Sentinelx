@@ -97,12 +97,13 @@ def create_app():
                     access.limit(('invalid',request.remote_addr), 30)
                     abort(401)
                 access.limit(('device', digest), 180)
+                g.device_digest = digest
                 g.hostname = device[0]
                 return
             g.role = next((role for role, key in keys.items()
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             access.identify(header)
-            if request.endpoint == 'revoke' or ('username' in g and (
+            if request.endpoint in ('revoke', 'rotate_device') or ('username' in g and (
                     request.endpoint == 'register' or (request.endpoint == 'update_settings'
                     and request.view_args['section'] == 'rules'))):
                 if g.role != 'admin':
@@ -155,11 +156,23 @@ def create_app():
 
     @app.post('/api/collectors')
     def register():
-        return telemetry.register(db(), payload())
+        return telemetry.register(db(), enrollment())
+
+    def enrollment():
+        data = payload()
+        reserved = [*keys.values(), os.getenv('SX_BACKUP_TOKEN'), os.getenv('SX_BACKUP_KEY')]
+        if any(value and data.get('digest') == hashlib.sha256(value.encode()).hexdigest()
+               for value in reserved):
+            abort(400)
+        return data
+
+    @app.post('/api/collectors/rotate')
+    def rotate_device():
+        return telemetry.rotate(db(), enrollment())
 
     @app.post('/api/telemetry')
     def windows():
-        return telemetry.receive(db(), g.hostname, payload())
+        return telemetry.receive(db(), g.hostname, payload(), g.device_digest)
 
     @app.post('/api/events')
     def submit():

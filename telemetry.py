@@ -9,12 +9,30 @@ from workspace import audit
 from detection import normalize, store_event
 
 
-def register(conn, data):
+def enrollment(data):
     host, digest = data.get('hostname'), data.get('digest')
     if (set(data) != {'hostname', 'digest'} or not isinstance(host, str)
             or not re.fullmatch('[A-Z0-9][A-Z0-9-]{0,62}', host)
             or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)):
         abort(400)
+    return host, digest
+
+
+def rotate(conn, data):
+    host, digest = enrollment(data)
+    with conn:
+        conn.execute('BEGIN IMMEDIATE')
+        if conn.execute('SELECT 1 FROM collectors WHERE digest=?', (digest,)).fetchone():
+            abort(409)
+        if not conn.execute("""UPDATE collectors SET digest=?,seen=NULL,health='pending'
+                WHERE hostname=?""", (digest, host)).rowcount:
+            abort(404)
+        audit(conn, 0, 'Collector credential rotated · ' + host)
+    return {'hostname': host}
+
+
+def register(conn, data):
+    host, digest = enrollment(data)
     with conn:
         if not conn.execute('INSERT INTO collectors(hostname,digest) VALUES(?,?) ON CONFLICT DO NOTHING',
                             (host, digest)).rowcount:
@@ -66,7 +84,7 @@ def parse(row, now):
     return occurred, event
 
 
-def receive(conn, host, data):
+def receive(conn, host, data, digest):
     if set(data) != {'hostname', 'events', 'health', 'build'}:
         invalid('batch')
     if data['hostname'] != host:
@@ -81,6 +99,10 @@ def receive(conn, host, data):
     accepted = 0
     with conn:
         conn.execute('BEGIN IMMEDIATE')
+        # Reject requests authenticated before a rotation or restore.
+        if not conn.execute('SELECT 1 FROM collectors WHERE hostname=? AND digest=?',
+                            (host, digest)).fetchone():
+            abort(401)
         for row in rows:
             ts, event = parse(row, now)
             identity = host, row['record_id'], row['occurred']

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
-from intelligence import Quota
+from intelligence import Providers, Quota
 
 
 class ResponseTests(unittest.TestCase):
@@ -170,3 +170,41 @@ class ResponseTests(unittest.TestCase):
                 self.assertTrue(response.json['mitigation'])
             self.assertEqual(call.call_count,4)
             self.assertTrue(all(c.args[0]=='generativelanguage.googleapis.com' for c in call.call_args_list))
+
+    def test_gemini_http_diagnostics(self):
+        key = secrets.token_hex(32)
+        with patch.dict(os.environ, SX_GEMINI_KEY=key, SX_GEMINI_MODEL='gemini-2.5-flash-lite'), \
+                patch('intelligence.http.client.HTTPSConnection') as tls:
+            conn = tls.return_value
+            response = conn.getresponse.return_value
+            for code, reason, expected in (
+                    (400, 'API_KEY_INVALID', 'API_KEY_INVALID'),
+                    (400, key, 'Request rejected'), (401, key, 'Authentication failed'),
+                    (403, key, 'Access denied'), (404, key, 'Model or method unavailable'),
+                    (429, key, 'Rate or quota limit'), (503, key, 'Service unavailable')):
+                response.status = code
+                response.read.return_value = json.dumps(
+                    {'error': {'message': key, 'details': [{'reason': reason}]}}).encode()
+                reply = Providers().advice('synthetic', False)
+                self.assertFalse(key in json.dumps(reply))
+                self.assertEqual(reply['status'], f'HTTP {code} · {expected}')
+            tls.assert_called_with('generativelanguage.googleapis.com', timeout=6)
+            method, path, body, headers = conn.request.call_args.args
+            self.assertEqual(method, 'POST')
+            self.assertEqual(path, '/v1beta/models/gemini-2.5-flash-lite:generateContent')
+            self.assertTrue(headers['x-goog-api-key'] == key)
+            self.assertFalse(key.encode() in body)
+            self.assertEqual(json.loads(body)['generationConfig']['responseMimeType'], 'application/json')
+
+    def test_gemini_generation_diagnostics(self):
+        key = secrets.token_hex(32)
+        with patch.dict(os.environ, SX_GEMINI_KEY=key, SX_GEMINI_MODEL='gemini-2.5-flash-lite'), \
+                patch('intelligence.exchange') as call:
+            call.side_effect = [TimeoutError(key), {'promptFeedback': {'blockReason': key}},
+                                {'candidates': [{'finishReason': 'MAX_TOKENS'}]},
+                                {'candidates': [{'finishReason': key}]}]
+            for status in ('Request timed out', 'Prompt blocked', 'Output token limit reached',
+                           'Generation blocked or incomplete'):
+                reply = Providers().advice('synthetic', False)
+                self.assertFalse(key in json.dumps(reply))
+                self.assertEqual(reply['status'], status)

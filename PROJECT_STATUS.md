@@ -54,3 +54,7 @@
 - intelligence.py, static/index.html and static/response.js add optional Gemini guidance using only fixed public rule descriptions. OpenAI remains available and failures retain local analysis.
 - test_response.py adds mocked privacy, provider selection, cache and failure checks. README.md and .env.example document server configuration.
 - 38 unit tests passed, plus Chromium workflow checks, JavaScript syntax and diff checks. Account-specific model quota and live Gemini responses remain unverified. No deployment or schema changes.
+
+### Gemini diagnostics
+- intelligence.py distinguishes HTTP failures, timeouts and incomplete generation using sanitized statuses. test_response.py verifies the gemini-2.5-flash-lite request and fallback with mocked responses. All 40 tests and diff checks passed.
+- Production cause remains unknown. Capture the sanitized status with the affected configuration before changing model, credentials or timeout. No deployment.

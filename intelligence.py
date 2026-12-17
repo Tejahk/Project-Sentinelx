@@ -38,12 +38,23 @@ class Providers:
         try:
             result = dict(status='Available', result=load(), checked=int(time.time()))
             ttl = 900
+        except GeminiFailure as failure:
+            result = {'status': failure.args[0]}
+            ttl = 30
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError,
-                RecursionError, OverflowError):
-            result = {'status': 'Provider unavailable'}
+                RecursionError, OverflowError) as exc:
+            status = 'Provider unavailable'
+            if provider == 'Gemini':
+                if isinstance(exc, TimeoutError):
+                    status = 'Request timed out'
+                elif isinstance(exc, (OSError, http.client.HTTPException)):
+                    status = 'Connection or HTTP protocol failure'
+                else:
+                    status = 'Invalid response or guidance JSON'
+            result = {'status': status}
             ttl = 30
         except Quota:
-            result = {'status': 'Provider quota reached'}
+            result = {'status': 'HTTP 429 · Rate or quota limit' if provider == 'Gemini' else 'Provider quota reached'}
             ttl = 60
         with self.lock:
             if len(self.cache) >= 256:
@@ -133,11 +144,43 @@ def gemini_text(model, key, prompt):
             'generationConfig': {'responseMimeType': 'application/json', 'maxOutputTokens': 2048}}
     result = exchange('generativelanguage.googleapis.com', f'/v1beta/models/{model}:generateContent',
                       {'x-goog-api-key': key, 'Content-Type': 'application/json'}, body)
+    feedback = result.get('promptFeedback') if isinstance(result, dict) else None
+    if isinstance(feedback, dict) and feedback.get('blockReason'):
+        raise GeminiFailure('Prompt blocked')
+    if not isinstance(result, dict) or not result.get('candidates'):
+        raise GeminiFailure('No response candidates')
     candidate = result['candidates'][0]
-    if not isinstance(candidate, dict) or candidate.get('finishReason') != 'STOP':
-        raise ValueError
+    reason = candidate.get('finishReason') if isinstance(candidate, dict) else None
+    if reason == 'MAX_TOKENS':
+        raise GeminiFailure('Output token limit reached')
+    if reason != 'STOP':
+        raise GeminiFailure('Generation blocked or incomplete')
     parts = candidate['content']['parts']
     return ''.join(part['text'] for part in parts if isinstance(part, dict) and not part.get('thought'))
+
+
+class GeminiFailure(Exception):
+    """Only locally defined messages may reach the dashboard and audit trail."""
+
+
+def gemini_http_status(response):
+    # Google can return HTTP 400 for both invalid keys and unsupported inputs.
+    code = response.status
+    label = {400: 'Request rejected', 401: 'Authentication failed',
+             403: 'Access denied', 404: 'Model or method unavailable',
+             503: 'Service unavailable'}.get(code, 'Request failed')
+    if code in (400, 403):
+        try:
+            details = json.loads(response.read(32768))['error']['details']
+            for item in details:
+                if isinstance(item, dict) and item.get('reason') in (
+                        'API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',
+                        'API_KEY_IP_ADDRESS_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED'):
+                    label = item['reason']
+                    break
+        except (ValueError, KeyError, TypeError, RecursionError, OSError, http.client.HTTPException):
+            pass
+    return f'HTTP {code} · {label}'
 
 
 class Quota(Exception):
@@ -160,6 +203,8 @@ def exchange(host, path, headers, body=None):
         if response.status == 429:
             raise Quota
         if response.status != 200:
+            if host == 'generativelanguage.googleapis.com':
+                raise GeminiFailure(gemini_http_status(response))
             raise ValueError
         raw = response.read(524289)
         if len(raw) > 524288:

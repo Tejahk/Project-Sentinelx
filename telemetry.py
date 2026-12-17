@@ -37,9 +37,15 @@ def integer(data, field, low, high):
 
 def parse(row, now):
     fields = {'event_id', 'record_id', 'occurred', 'logon_type', 'account', 'ip'}
+    if isinstance(row, dict) and row.get('event_id') == 4688:
+        fields.add('process_class')
     if not isinstance(row, dict) or set(row) != fields:
         invalid('events')
-    eid = integer(row, 'event_id', 4624, 4625)
+    eid = integer(row, 'event_id', 4104, 4688)
+    if eid not in (4104, 4624, 4625, 4648, 4688):
+        invalid('event_id')
+    if eid == 4688 and row['process_class'] not in ('process', 'powershell'):
+        invalid('process_class')
     integer(row, 'record_id', 1, 2**63 - 1)
     integer(row, 'logon_type', 0, 255)
     for field, pattern in [('account', 'u-[a-f0-9]{32}'), ('ip', 'fd00(:[a-f0-9]{4}){7}'),
@@ -54,6 +60,9 @@ def parse(row, now):
         invalid('occurred')
     event = normalize(dict(kind='success' if eid == 4624 else 'failure',
                            simulated=False, ip=row['ip'], account=row['account']))
+    if eid in (4104, 4648, 4688):
+        kind = {4104:'script_block', 4648:'explicit', 4688:row.get('process_class')}[eid]
+        event = (False, kind, *event[2:])
     return occurred, event
 
 

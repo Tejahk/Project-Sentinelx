@@ -6,7 +6,7 @@ from sqlite3 import IntegrityError
 from flask import abort, request
 
 from workspace import audit
-from detection import configured, normalize
+from detection import WINDOWS_KINDS, configured, normalize
 
 
 EVENTS = """SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,w.logon_type,w.received
@@ -39,12 +39,13 @@ def filters(data):
     q = data.get('q', '')
     if not isinstance(q, str) or not re.fullmatch(r'[\w@.:+%-]{0,80}', q, re.ASCII):
         abort(400)
-    if data.get('kind', '') not in ('', 'failure', 'success', 'port'):
+    if data.get('kind', '') not in ('', 'failure', 'success', 'port', *WINDOWS_KINDS):
         abort(400)
     if type(data.get('ioc', False)) is not bool:
         abort(400)
     if 'event_id' in data:
-        number(data['event_id'], 4625, 4624)
+        if number(data['event_id'], 4688, 4104) not in (4104, 4624, 4625, 4648, 4688):
+            abort(400)
     if number(data.get('start', 0), 253402300799, 0) > number(data.get('end', 253402300799), 253402300799, 0):
         abort(400)
     return data

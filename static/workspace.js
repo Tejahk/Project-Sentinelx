@@ -1,6 +1,9 @@
 let queue = [], paused = false
 const compact = matchMedia('(max-width: 760px)')
 const icons = {
+  copilot:'M10 3 13 10 20 13 13 16 10 23 7 16 1 13 7 10Z M19 1v7 M16 5h7',
+  intel:'M12 2a10 10 0 1 0 .01 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20',
+  soar:'M3 3h6v6H3z M15 15h6v6h-6z M6 9v9h9 M18 15V6H9',
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   stream:'M2 12h5l3-9 4 18 3-9h5',
   endpoints:'M3 4h18v13H3z M12 17v4 M8 21h8',
@@ -72,6 +75,7 @@ function renderEndpoints(collectors) {
 }
 
 function renderSummary(data) {
+  notifications(data.alerts)
   const chart = svg('svg',{viewBox:'0 0 600 148',role:'img','aria-label':'Hourly event counts'})
   const peak = Math.max(1,...data.trend.map(t => t.count))
   for (const y of [12,64,116]) chart.append(svg('path',{d:'M0 '+y+'H600',stroke:'#293950'}))

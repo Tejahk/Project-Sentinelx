@@ -131,14 +131,52 @@ class Recovery(unittest.TestCase):
         full = self.backup()
         original = self.state()
         # Recreate the prior schema on the temporary test database.
-        for name in ('case_priority', 'activity', 'case_links'):
+        for name in reversed(recovery.TABLES[len(recovery.LEGACY):]):
             self.db.execute(f'DROP TABLE {name}')
         old = recovery.snapshot(self.db, recovery.schema(self.db),
                                 bytes.fromhex(os.environ['SX_BACKUP_KEY']))
         for _ in range(2):
             self.client = create_app().test_client()
-            self.assertEqual(self.state()[:-3], original[:-3])
+            self.assertEqual(self.state()[:10], original[:10])
         self.assertEqual(self.restore(full, self.backup()).status_code, 200)
         self.assertEqual(self.state(), original)
         self.assertEqual(self.restore(old, self.backup()).status_code, 200)
-        self.assertEqual(self.state(), original[:-3] + [[], [], []])
+        self.assertEqual(self.state(), original[:10] + [[] for _ in original[10:]])
+
+    def test_phase_three_and_playbook_recovery(self):
+        self.seed()
+        with self.db:
+            self.db.execute("INSERT INTO case_priority VALUES(1,'P1')")
+            self.db.execute("INSERT INTO notifications VALUES(1,1,NULL)")
+            self.db.execute("""INSERT INTO playbook_runs VALUES
+                (1,1,'triage','test','test',1,NULL,'Pending'),
+                (2,1,'triage','test','test',1,2,'Executed')""")
+        full = self.backup()
+        for table in ('playbook_runs','notifications'):
+            self.db.execute(f'DROP TABLE {table}')
+        old = recovery.snapshot(self.db, recovery.schema(self.db),
+                                bytes.fromhex(os.environ['SX_BACKUP_KEY']))
+        self.client = create_app().test_client()
+        self.assertEqual(self.restore(full,self.backup()).status_code,200)
+        self.assertEqual(self.db.execute('SELECT state FROM playbook_runs ORDER BY id').fetchall(),
+                         [('Expired',), ('Executed',)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM notifications').fetchone()[0],1)
+        self.assertEqual(self.restore(old,self.backup()).status_code,200)
+        self.assertEqual(self.db.execute('SELECT priority FROM case_priority').fetchone()[0],'P1')
+        self.assertFalse(self.db.execute('SELECT * FROM playbook_runs').fetchall())
+
+    def test_approval_cannot_replay_after_restore(self):
+        self.seed()
+        headers = {'Authorization': 'Bearer ' + os.environ['SX_ANALYST']}
+        def submit(**body):
+            return self.client.post('/api/playbooks?simulated=0', headers=headers, json=body)
+
+        before = self.backup()
+        run = submit(alert=1, playbook='triage').json['id']
+        self.assertEqual(submit(run=run, decision='approve').status_code, 200)
+        self.assertEqual(self.restore(before, self.backup()).status_code, 200)
+        new = submit(alert=1, playbook='escalate').json['id']
+        self.assertEqual(submit(run=run, decision='approve').status_code, 404)
+        self.assertEqual(self.db.execute('SELECT state FROM playbook_runs WHERE id=?',
+                                         (new,)).fetchone()[0], 'Pending')
+        self.assertEqual(submit(run=new, decision='approve').status_code, 200)

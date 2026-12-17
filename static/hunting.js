@@ -17,8 +17,8 @@ function evidenceRow(e) {
   line.append(summary)
   line.append(node('p', [e.simulated ? 'Simulated' : 'Live', e.hostname ? 'Masked source' : 'Source',
     e.ip, e.account || 'Port ' + e.port].join(' · ')))
-  if (e.hostname) line.append(node('p', 'Security ' + e.event_id + ' · Record ' + e.record_id +
-    ' · Logon type ' + e.logon_type + ' · ' + e.occurred + ' · Received ' + stamp(e.received)))
+  if (e.hostname) line.append(node('p', (e.event_id === 4104 ? 'PowerShell ' : 'Security ') + e.event_id + ' · Record ' + e.record_id +
+    ([4624,4625].includes(e.event_id) ? ' · Logon type ' + e.logon_type : '') + ' · ' + e.occurred + ' · Received ' + stamp(e.received)))
   for (const id of e.alerts || []) {
     line.append(button('Investigate #' + id, async () => {
       await openCase(id)
@@ -60,11 +60,11 @@ function ruleForm(rule) {
 
 function renderAttack(rules) {
   $('techniques').replaceChildren()
-  for (const [code, name] of [['T1110','Brute Force'], ['T1046','Network Service Discovery'], ['T1078','Valid Accounts']]) {
+  for (const [code, name] of [['T1110','Brute Force'], ['T1046','Network Service Discovery'], ['T1078','Valid Accounts'], ['T1059.001','PowerShell']]) {
     const mapped = rules.filter(r => r.technique === code)
     if (!mapped.length) continue
     const link = node('a', code + ' · ' + name)
-    link.href = 'https://attack.mitre.org/techniques/' + code + '/'
+    link.href = 'https://attack.mitre.org/techniques/' + code.replace('.', '/') + '/'
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
     $('techniques').append(link)
@@ -152,6 +152,7 @@ async function navigate(target) {
   }
   $('demo').hidden = true
   if (['overview','incidents','endpoints'].includes(view)) return refresh()
+  if (['copilot','intel','soar'].includes(view)) return loadResponse()
   if (view === 'audit') return loadAudit()
   if (view === 'stream') {
     $('hunt').hidden = false
@@ -167,6 +168,7 @@ async function navigate(target) {
 for (const tab of tabs) tab.onclick = action(() => navigate(tab.dataset.page))
 $('refresh').onclick = action(() => navigate(view))
 $('source').onchange = action(async () => {
+  resetResponse()
   selected = null
   queue = []
   clearCase()

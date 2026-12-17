@@ -12,7 +12,8 @@ from flask import Response, abort, request
 # Parent tables first. Never execute SQL from an uploaded database.
 LEGACY = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
           'rule_settings', 'findings', 'evidence', 'indicators', 'searches')
-TABLES = LEGACY + ('case_priority', 'case_links', 'activity')
+PHASE3 = LEGACY + ('case_priority', 'case_links', 'activity')
+TABLES = PHASE3 + ('playbook_runs', 'notifications')
 LIMIT = 16 * 1024 * 1024
 PREFIX = b'SentinelX-SQLite-v1\0'
 
@@ -55,8 +56,10 @@ def restore(conn, path, expected, key, data, guard):
         source.deserialize(image)
         source.execute('PRAGMA trusted_schema=OFF')
         source.execute('PRAGMA query_only=ON')
-        # Accept the exact signed Phase 2 layout as well as current snapshots.
-        tables = LEGACY if schema(source) == [r for r in expected if r[2] in LEGACY] else TABLES
+        # Only the exact signed layouts from releases 2, 3 and 4.
+        layout = schema(source)
+        tables = next((version for version in (LEGACY, PHASE3)
+                       if layout == [r for r in expected if r[2] in version]), TABLES)
         validate(source, [r for r in expected if r[2] in tables])
         with conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -72,6 +75,8 @@ def restore(conn, path, expected, key, data, guard):
                 rows = source.execute(f'SELECT * FROM {table}')
                 params = ','.join('?' for _ in rows.description)
                 conn.executemany(f'INSERT INTO {table} VALUES({params})', rows)
+            # A pending approval must never be replayed from a restored snapshot.
+            conn.execute("UPDATE playbook_runs SET state='Expired', finished=unixepoch() WHERE state='Pending'")
             validate(conn, expected)
 
 

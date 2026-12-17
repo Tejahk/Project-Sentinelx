@@ -1,0 +1,144 @@
+"""Outbound boundary: public rule definitions or manually supplied global IPs only."""
+from collections import deque
+import http.client
+import ipaddress
+import json
+import os
+import threading
+import time
+from urllib.parse import quote
+
+from flask import abort
+
+from detection import CATALOG
+
+
+class Providers:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.calls = {name: deque() for name in ('VirusTotal', 'AbuseIPDB', 'OpenAI')}
+
+    def fetch(self, provider, key, cache_key, load):
+        if not key:
+            return {'status': 'Not configured'}
+        now = time.monotonic()
+        with self.lock:
+            identity = (provider, cache_key)
+            cached = self.cache.get(identity)
+            if cached and cached[0] > now:
+                return dict(cached[1], cached=True)
+            calls = self.calls[provider]
+            while calls and calls[0] <= now - 60:
+                calls.popleft()
+            if len(calls) >= 4:
+                return {'status': 'Rate limited'}
+            calls.append(now)
+        try:
+            result = dict(status='Available', result=load(), checked=int(time.time()))
+            ttl = 900
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError,
+                RecursionError, OverflowError):
+            result = {'status': 'Provider unavailable'}
+            ttl = 30
+        except Quota:
+            result = {'status': 'Provider quota reached'}
+            ttl = 60
+        with self.lock:
+            if len(self.cache) >= 256:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[identity] = (now + ttl, result)
+        return dict(result, cached=False)
+
+    def lookup(self, raw):
+        if not isinstance(raw, str) or '%' in raw:
+            abort(400)
+        try:
+            addr = ipaddress.ip_address(raw)
+        except ValueError:
+            abort(400)
+        if (not addr.is_global or addr.is_multicast or addr.is_reserved or addr.is_private
+                or getattr(addr, 'ipv4_mapped', None) or getattr(addr, 'sixtofour', None)):
+            abort(400)
+        ip = quote(str(addr), safe='')
+        vt = os.getenv('SX_VT_KEY')
+        abuse = os.getenv('SX_ABUSEIPDB_KEY')
+
+        def virus_total():
+            obj = exchange('www.virustotal.com', '/api/v3/ip_addresses/' + ip, {'x-apikey': vt})
+            stats = obj['data']['attributes']['last_analysis_stats']
+            return {'Malicious engines': count(stats['malicious']),
+                    'Suspicious engines': count(stats['suspicious'])}
+
+        def abuse_ip():
+            obj = exchange('api.abuseipdb.com', '/api/v2/check?maxAgeInDays=90&ipAddress=' + ip,
+                           {'Key': abuse, 'Accept': 'application/json'})['data']
+            return {'Abuse confidence (%)': count(obj['abuseConfidenceScore'], 100),
+                    'Reports (90 days)': count(obj['totalReports'])}
+
+        return {'VirusTotal': self.fetch('VirusTotal', vt, ip, virus_total),
+                'AbuseIPDB': self.fetch('AbuseIPDB', abuse, ip, abuse_ip)}
+
+    def advice(self, rule_name, multiple):
+        # No free-form input, identifiers, counts, timestamps or notes cross this boundary.
+        definition = next((r.description for r in CATALOG if r.name == rule_name),
+                          'Match against a local indicator')
+        key = os.getenv('SX_OPENAI_KEY')
+
+        def generate():
+            request = {'model': 'gpt-4o-mini', 'store': False, 'max_tokens': 500,
+                       'response_format': {'type': 'json_object'},
+                       'messages': [{'role': 'user', 'content':
+                        'Return a JSON object with two strings, single and multiple. Analyze this '
+                        'detection for one observed source and for multiple distinct sources. '
+                        'Each string should explain risk, a benign explanation, verification and '
+                        'proportionate mitigation in 75 words. Sources may be masked or unknown. '
+                        'No commands, links, or claims of compromise. Detection: ' + definition}]}
+            obj = exchange('api.openai.com', '/v1/chat/completions',
+                           {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, request)
+            text = obj['choices'][0]['message']['content']
+            if not isinstance(text, str) or not text.strip() or key in text:
+                raise ValueError
+            variants = json.loads(text)
+            if not isinstance(variants, dict):
+                raise ValueError
+            for name in ('single', 'multiple'):
+                value = variants[name]
+                if not isinstance(value, str) or not value.strip() or len(value) > 1400 or key in value:
+                    raise ValueError
+            return variants
+
+        # Select the evidence-matched interpretation locally, even on a cache hit.
+        reply = self.fetch('OpenAI', key, definition, generate)
+        if 'result' in reply:
+            reply['result'] = reply['result']['multiple' if multiple else 'single']
+        return reply
+
+
+class Quota(Exception):
+    pass
+
+
+def count(n, maximum=2**63-1):
+    if type(n) is not int or not 0 <= n <= maximum:
+        raise ValueError
+    return n
+
+
+def exchange(host, path, headers, body=None):
+    # Fixed TLS origins. Never follow redirects or surface provider error bodies.
+    conn = http.client.HTTPSConnection(host, timeout=6)
+    try:
+        conn.request('POST' if body else 'GET', path,
+                     json.dumps(body).encode() if body else None, headers)
+        response = conn.getresponse()
+        if response.status == 429:
+            raise Quota
+        if response.status != 200:
+            raise ValueError
+        raw = response.read(524289)
+        if len(raw) > 524288:
+            raise ValueError
+        return json.loads(raw)
+    finally:
+        conn.close()

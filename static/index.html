@@ -19,13 +19,18 @@
 <button data-page="indicators">IOC repository</button>
 <small>DETECTION</small>
 <button data-page="rules">Detection Rules</button>
-<button data-page="attack">MITRE ATT&amp;CK</button><small>GOVERNANCE</small><button data-page="audit">Activity audit</button></nav>
+<button data-page="attack">MITRE ATT&amp;CK</button><small>RESPONSE</small>
+<button data-page="copilot">AI Copilot</button>
+<button data-page="intel">Threat Intelligence</button>
+<button data-page="soar">SOAR</button>
+<small>GOVERNANCE</small><button data-page="audit">Activity audit</button></nav>
 <div id="desk">
 <div class="bar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
 <button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
 <div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
 <section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div></section>
 <div id="overview">
+<details id="notices" hidden><summary id="noticeTitle" aria-live="polite"></summary><div id="noticeList"></div></details>
 <div id="metrics"></div>
 <div class="grid charts"><section><div class="bar"><h2>Event volume</h2><small>24 hourly intervals · local time</small></div><div id="trend"></div></section>
 <section><h2>Incident severity</h2><div id="severity"></div></section></div>
@@ -55,8 +60,8 @@
 <section>
 <form id="query" class="controls">
 <label>IP, account, host, record, port or event #<input name="q" maxlength="80"></label>
-<label>Outcome<select name="kind"><option value="">Any</option><option>failure</option><option>success</option><option>port</option></select></label>
-<label>Windows ID<select name="event_id"><option value="">Any</option><option>4624</option><option>4625</option></select></label>
+<label>Outcome<select name="kind"><option value="">Any</option><option>failure</option><option>success</option><option>port</option><option>explicit</option><option>process</option><option>script_block</option><option>powershell</option></select></label>
+<label>Windows ID<select name="event_id"><option value="">Any</option><option>4104</option><option>4624</option><option>4625</option><option>4648</option><option>4688</option></select></label>
 <label>From (local)<input name="start" type="datetime-local"></label>
 <label>Through (local)<input name="end" type="datetime-local"></label>
 <label><input name="ioc" type="checkbox"> IOC matches only</label>
@@ -71,5 +76,27 @@
 <form id="indicator"><div class="controls"><label>Type<select id="field"><option>ip</option><option>account</option></select></label>
 <label>Indicator value<input id="value" maxlength="80" required></label><button>Add indicator</button></div></form>
 <div id="iocList"></div></section>
+<section id="copilot" hidden>
+<h2>Incident briefing</h2>
+<p>Evidence stays local. Optional AI guidance uses only the built-in detection description. Review recommendations before acting.</p>
+<form class="controls" id="briefForm">
+<label>Incident<select id="briefCase" required></select></label>
+<label><input type="checkbox" id="withAI"> Request OpenAI guidance</label>
+<button class="primary">Analyze incident</button></form>
+<div id="brief" aria-live="polite"></div></section>
+<section id="intel" hidden>
+<h2>Public IP reputation</h2>
+<p>Only check independently sourced public indicators. Never enter endpoint identifiers or private telemetry. Configured providers receive the IP.</p>
+<form class="controls" id="lookupForm">
+<label>Public IP address<input id="publicIP" maxlength="45" required autocomplete="off"></label>
+<label><input id="consent" type="checkbox" required> Authorized for external lookup</label>
+<button class="primary">Check reputation</button></form>
+<div id="reputation" aria-live="polite"></div></section>
+<section id="soar" hidden>
+<h2>Response playbooks</h2>
+<p>Dry runs preview local case changes only. Approval expires after 15 minutes or a change in case evidence. No endpoint actions.</p>
+<form class="controls" id="planForm"><label>Active incident<select id="runCase" required></select></label>
+<label>Playbook<select id="playbook" required></select></label><button class="primary">Dry run</button></form>
+<h2>Execution history · latest 100</h2><div id="runs"></div></section>
 <section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream.</p><div id="techniques"></div></section>
-</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script></html>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/response.js"></script></html>

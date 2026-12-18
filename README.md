@@ -24,6 +24,7 @@
 ![Windows and file collectors send masked events to an authenticated Flask API. Detection stores evidence in PostgreSQL or SQLite. The dashboard, Copilot, approvals and live notifications use the resulting cases.](docs/portfolio/architecture.svg)
 
 - **Detection engineering** · Time-window correlation, versioned rules with bounded previews, local indicator matching and MITRE ATT&CK mappings. [Trace the scoring decision](docs/engineering.md#why-the-score-was-80).
+- **Detection quality** · [Benchmark rules on labelled synthetic sequences](docs/operations.md#detection-quality), inspect false alarms and missed threats, and compare saved versions without activating them.
 - **Backend engineering** · Flask and Gunicorn, relational event and evidence tables, idempotent collector retries and transactional approval checks. [Inspect the API contracts](docs/engineering.md#api-boundaries).
 - **Security** · Named roles, device-specific pseudonyms, signed recovery snapshots and explicit approval for local case changes. [Review failure modes](docs/engineering.md#failure-modes-and-tradeoffs).
 

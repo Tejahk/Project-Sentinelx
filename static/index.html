@@ -22,6 +22,7 @@
 <small>DETECTION</small>
 <button data-page="rules">Detection Rules</button>
 <button data-page="builder">Rule builder</button>
+<button data-page="quality">Detection quality</button>
 <button data-page="lab">Simulation lab</button>
 <button data-page="attack">MITRE ATT&amp;CK</button><small>RESPONSE</small>
 <button data-page="copilot">AI Copilot</button>
@@ -39,6 +40,7 @@
 <small role="status" id="testResult"></small></div><h2>Account access</h2><div id="accounts"></div></div></section>
 <div id="feeds" hidden></div>
 <div id="builder" hidden></div>
+<div id="quality" hidden></div>
 <div id="lab" hidden></div>
 <div id="overview">
 <div id="scopeRun" hidden><button id="endRun">Show all graph events</button></div>
@@ -131,4 +133,4 @@
 <label>Playbook<select id="playbook" required></select></label><button class="primary">Dry run</button></form>
 <h2>Execution history · latest 100</h2><div id="runs"></div></section>
 <section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream. Expand a technique to see mapped rules. Slate · 0, green · 1–4, amber · 5+ alerts.</p><div id="heatmap"></div><div id="techniques"></div></section>
-</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script><script src="/assets/graph.js"></script><script src="/assets/phase8.js"></script></html>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script><script src="/assets/graph.js"></script><script src="/assets/phase8.js"></script><script src="/assets/quality.js"></script></html>

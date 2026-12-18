@@ -1,6 +1,7 @@
 let queue = [], paused = false
 const compact = matchMedia('(max-width: 760px)')
 const icons = {
+  quality:'M3 3v18h18 M7 17v-5 M12 17V7 M17 17v-8 M5 9l6-6 5 2 5-3',
   feeds:'M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2',
   builder:'M3 3h6v6H3z M15 15h6v6h-6z M3 15h6v6H3z M6 9v6 M9 6h9v9',
   lab:'M8 3h8 M10 3v7l-7 11h18l-7-11V3 M7 15h10',
@@ -197,9 +198,12 @@ async function downloadReport(format) {
   const source = $('source').value
   const data = await api('incidents/' + id + '/report' + (format === 'json' ? '' : '?format='+format),'POST')
   const file = format !== 'json' ? data : new Blob([JSON.stringify(data,null,2)],{type:'application/json'})
+  downloadFile(file,'sentinel-' + (source === '1' ? 'simulation' : 'live') + '-' + id + '.' + format)
+}
+function downloadFile(file,name) {
   const link = node('a','')
   link.href = URL.createObjectURL(file)
-  link.download = 'sentinel-' + (source === '1' ? 'simulation' : 'live') + '-' + id + '.' + format
+  link.download = name
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }

@@ -123,6 +123,19 @@ class Recovery(unittest.TestCase):
         self.db.rollback()
         self.assertEqual(snapshot, self.backup())
 
+    def test_prior_snapshot_without_quality_history(self):
+        self.seed()
+        self.db.execute('DROP TABLE evaluations')
+        prior = recovery.snapshot(self.db, recovery.schema(self.db),
+                                  bytes.fromhex(os.environ['SX_BACKUP_KEY']))
+        self.client = create_app().test_client()
+        response = self.client.post('/api/quality?simulated=1',json={'mode':'builtin'},
+            headers={'Authorization':'Bearer '+os.environ['SX_ANALYST']})
+        self.assertEqual(response.status_code,201)
+        self.assertEqual(self.restore(prior, self.backup()).status_code,200)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM evaluations').fetchone()[0],0)
+        self.assertIsNotNone(self.db.execute('SELECT id FROM alerts').fetchone())
+
     def test_signed_phase_seven_migration(self):
         self.seed()
         for table in reversed(recovery.TABLES[len(recovery.PHASE5):]):

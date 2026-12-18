@@ -1,5 +1,9 @@
 """Optional PostgreSQL backend for the small shared SQL surface."""
+import logging
 import re
+import socket
+import ssl
+import time
 import sqlite3
 
 from flask import abort
@@ -31,17 +35,62 @@ def sql(query):
     return query.replace('?', '%s').replace('max(risk,%s)', 'greatest(risk,%s)')
 
 
+# Driver debug output can contain connection details even when exceptions are hidden.
+logging.getLogger('psycopg').setLevel(logging.WARNING)
+
+
+def connection_code(error):
+    """Only fixed codes leave this boundary. libpq may omit SQLSTATE at startup."""
+    state = getattr(error, 'sqlstate', None)
+    message = str(error).lower()
+    if state in ('28000', '28P01') or any(t in message for t in (
+            'password authentication failed', 'authentication failed', 'no password supplied',
+            'channel binding', 'pg_hba.conf', 'role does not exist')):
+        return 'PG_AUTH'
+    if isinstance(error, socket.gaierror) or any(t in message for t in (
+            'failed to resolve host', 'could not translate host', 'name or service not known',
+            'name resolution', 'getaddrinfo')):
+        return 'PG_DNS'
+    if isinstance(error, ssl.SSLError) or any(t in message for t in (
+            'certificate', 'ssl error', 'ssl connection', 'ssl support', 'tls handshake',
+            'does not support ssl', 'sslrootcert')):
+        return 'PG_TLS'
+    if isinstance(error, (TimeoutError, psycopg.errors.ConnectionTimeout)) or any(
+            t in message for t in ('timeout expired', 'timed out', 'connection timeout')):
+        return 'PG_TIMEOUT'
+    if state == '57P03' or any(t in message for t in (
+            'database system is starting', 'endpoint is starting', 'compute is starting')):
+        return 'PG_STARTING'
+    if any(t in message for t in ('connection refused', 'network is unreachable', 'no route to host')):
+        return 'PG_NETWORK'
+    if state == '3D000' or ('database "' in message and 'does not exist' in message):
+        return 'PG_DATABASE'
+    if isinstance(error, (psycopg.ProgrammingError, ValueError, TypeError)):
+        return 'PG_CONFIG'
+    return 'PG_CONNECT'
+
+
 class Database:
-    def __init__(self, url):
-        try:
-            config = conninfo_to_dict(url)
-            if not config.get('host','').startswith('/'):
-                config['sslmode'] = 'verify-full'
-                config.setdefault('sslrootcert', 'system')
-            config.setdefault('connect_timeout', '6')
-            self.raw = psycopg.connect(**config, row_factory=record)
-        except psycopg.Error:
-            raise sqlite3.OperationalError('PostgreSQL connection failed') from None
+    def __init__(self, url, *, startup=False):
+        started = time.monotonic()
+        for attempt in range(2):
+            try:
+                config = conninfo_to_dict(url)
+                hosts = config.get('host', '').split(',')
+                if not all(host.startswith('/') for host in hosts) or config.get('hostaddr'):
+                    config['sslmode'] = 'verify-full'
+                    config.setdefault('sslrootcert', 'system')
+                config.setdefault('connect_timeout', '12')
+                self.raw = psycopg.connect(**config, row_factory=record)
+                return
+            except (psycopg.Error, OSError, ValueError, TypeError) as error:
+                code = connection_code(error)
+            # Only retry an early cold-start failure, before any SQL is sent.
+            if (startup and attempt == 0 and code in ('PG_STARTING', 'PG_TIMEOUT')
+                    and time.monotonic() - started < 6):
+                time.sleep(1)
+                continue
+            raise sqlite3.OperationalError(f'PostgreSQL connection failed [{code}]') from None
 
     def executescript(self, script):
         script = script.replace('INTEGER', 'BIGINT')

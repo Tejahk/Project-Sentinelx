@@ -79,3 +79,7 @@
 ### PR #8 review
 - Reproduced pre-rotation restore accepting the former device secret. recovery.py now preserves current credentials for matching hostnames and rejects conflicting device ownership. README.md documents the fresh-instance exception. collector.py normalizes clipboard boundaries consistently. test_operations.py checks legacy and device denials and rollback protection.
 - 50 SQLite and 42 local PostgreSQL tests passed. Synthetic HTTPS rotation, restart, deduplication, old-key rejection, CLI failure logout, clipboard handling and Chromium encrypted restore passed. No Windows or production access. Back up before Render changes and again after rotation. A fresh database uses the recovered snapshot's credentials.
+
+### Neon startup diagnostics
+- postgres.py and app.py expose fixed connection error codes, preserve remote TLS hostname verification and allow one early startup retry for timeout or compute startup. README.md documents Render diagnostics. test_postgres.py checks sanitized exceptions, timeout settings, retries and TLS.
+- 55 unit tests and 42 local PostgreSQL workflow tests passed. Flask startup with simulated DNS failure showed only PG_DNS for the connection failure. No live Neon check, merge or deployment. Production cause awaits the sanitized code.

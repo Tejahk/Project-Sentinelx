@@ -1,6 +1,7 @@
 'use strict'
 // Shared visual vocabulary with the production console. No runtime imports.
 const icons = {
+  quality:'M3 3v18h18 M7 17v-5 M12 17V7 M17 17v-8',
   feeds:'M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2',
   builder:'M3 3h6v6H3z M15 15h6v6h-6z M3 15h6v6H3z M6 9v6 M9 6h9v9',
   lab:'M8 3h8 M10 3v7l-7 11h18l-7-11V3 M7 15h10',
@@ -18,7 +19,7 @@ const icons = {
   audit:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3'
 }
 const pages = {
-  overview:'Command center', stream:'Event stream', incidents:'Incidents',
+  overview:'Command center', quality:'Detection quality', stream:'Event stream', incidents:'Incidents',
   attack:'MITRE ATT&CK', lab:'Simulation lab', rules:'Rule preview', soar:'SOAR'
 }
 const scenarios = [
@@ -67,6 +68,7 @@ function addRun(index) {
   cases.unshift(current)
 }
 function reset() {
+  revision=0
   cases=[]
   clock=9*3600
   for (const index of [4,6,3,5,2,1,0]) {
@@ -97,7 +99,7 @@ function navigate(page) {
   main.focus({preventScroll:true})
 }
 function render() {
-  const draw={overview,stream,incidents,attack,lab,rules,soar}
+  const draw={overview,stream,incidents,attack,lab,rules,soar,quality}
   main.innerHTML=`<div class="bar"><h1>${pages[view]}</h1><small>Synthetic events · ${time(clock)} UTC</small></div>`+draw[view]()
   if(view==='overview') graph()
   if(view==='stream') showEvents()
@@ -288,6 +290,91 @@ function preview() {
   byId('matches').innerHTML=`<h2>${hits.length} threshold hits</h2><p>${rule.kind} · ≥ ${rule.limit} per ${rule.key} in ${rule.window}s</p>`+
     (hits.join('')||'No matching windows. Try a lower threshold or a wider window.')
 }
+// Lab v1 fixtures from lab.LIBRARY, quality.dataset and detection.CATALOG.
+// Scenario, target, ATT&CK, threshold, threat volume, benign control, volume, unit.
+// Every record shares one group. Distinct fields are unique within each trace.
+const fixtures=[
+  ['Brute force','Brute force','T1110',5,5,'Password typos',3,'failures'],
+  ['Password spraying','Suspicious IP','T1110',3,3,'Shared kiosk retries',2,'accounts'],
+  ['Unusual login','Unusual login','T1078',2,2,'Approved VPN switch',2,'source IPs'],
+  ['Suspicious PowerShell','PowerShell burst','T1059.001',8,8,'Inventory scripts',4,'processes'],
+  ['Privilege escalation indicators','Privilege warning','T1548.003',2,2,'Operator typo',1,'warnings'],
+  ['Suspicious web requests','Web probe burst','T1190',3,3,'Authorized web audit',3,'requests'],
+  ['Port scanning indicators','Simulated scan','T1046',5,5,'Approved service inventory',5,'ports']
+]
+const techniques=['T1110','T1110.001','T1110.003','T1078','T1059.001','T1046','T1548.003','T1190']
+const versions=['v1 · Default (300s)','v2 · Wider (900s)','v3 · Tighter (10s)']
+const windows=[300,900,10]
+let revision=0
+
+function benchmark(seconds) {
+  const rows=[]
+  const counts={TP:0,FP:0,FN:0,TN:0}
+  for(const [scenario,target,code,threshold,n,control,volume,unit] of fixtures) {
+    for(const [sample,threat,size,step] of [
+      ['Burst',true,n,2],['Paced attempt',true,n,120],
+      ['Single observation',false,1,0],[control,false,volume,15]
+    ]) {
+      const times=Array.from({length:size},(_,i)=>i*step)
+      const peak=Math.max(...times.map(end=>times.filter(t=>t<=end && end-t<=seconds).length))
+      const hit=peak>=threshold
+      const outcome=(hit===threat?'T':'F')+(hit?'P':'N')
+      counts[outcome]++
+      rows.push({scenario,target,code,sample,threat,peak,threshold,unit,step,size,outcome})
+    }
+  }
+  const {TP,FP,FN,TN}=counts
+  const ratio=(n,d)=>d?n/d:null
+  const scores=[ratio(TP,TP+FP),ratio(TP,TP+FN),ratio(2*TP,2*TP+FP+FN),ratio(FP,FP+TN)]
+  const coverage=techniques.map(code=>{
+    const tests=rows.filter(r=>r.code===code && r.threat)
+    return [code, fixtures.filter(f=>f[2]===code).length, tests.length, tests.filter(r=>r.outcome==='TP').length]
+  })
+  return {rows,counts,scores,coverage}
+}
+
+function quality() {
+  return `<section class="benchmark">
+    <h2>${icon('quality')} Detection Engineering Quality Analyzer</h2>
+    <p>Lab v1 · Synthetic sequences only. These scores do not estimate production accuracy.</p>
+    <div class="actions"><select aria-label="Rule version" id="revision">${choices(versions,versions[revision])}</select>
+    ${btn('benchmark','Run benchmark','primary')}</div>
+    <p>1. Inspect v1 misses. &nbsp; 2. Run v2 to catch slower attempts. &nbsp; 3. Try v3 to cut false alarms and check which threats slip through.</p>
+    </section><div id="scores" aria-live="polite">${scoreboard()}</div>`
+}
+
+function scoreboard() {
+  const base=benchmark(windows[0]), result=benchmark(windows[revision])
+  const {rows,counts,coverage}=result
+  const regressions=rows.filter((r,i)=>r.outcome.startsWith('F') && base.rows[i].outcome.startsWith('T'))
+  const fixed=rows.filter((r,i)=>r.outcome.startsWith('T') && base.rows[i].outcome.startsWith('F'))
+  const pct=x=>x===null?'N/A':(100*x).toFixed(1)+'%'
+  const table=(headers,data)=>`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${data.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+  return `<div class="row"><h2>${versions[revision]} · ${rows.length} sequences</h2>
+    <b class="${regressions.length?'High':''}">${revision?
+      (regressions.length?'Regression warning · '+regressions.length+' new failures':'No regressions')+' · '+fixed.length+' fixed vs v1':'Baseline · one decision per sequence'}</b></div>
+    <div class="stats">${['Precision','Recall','F1','False-positive rate'].map((label,i)=>
+      `<section>${label}<strong>${pct(result.scores[i])}</strong>${revision?'v1 · '+pct(base.scores[i]):['True alerts / alerts','Caught / threats','Precision & recall balance','False alarms / benign'][i]}</section>`).join('')}</div>
+    <div class="cards"><section><h2>Confusion matrix</h2>
+      ${table(['Expected','Alert','Quiet'],[['Threat',counts.TP+' TP',counts.FN+' FN'],['Benign',counts.FP+' FP',counts.TN+' TN']])}
+      <h4>What changed?</h4><p>${[
+        'Paced attempts arrive every 120 seconds. A 300-second window sees at most three of them. Approved activity can still cross a threshold.',
+        'A longer window captures slower threats but still flags approved bursts. More unrelated events can accumulate in a long window.',
+        'A short window separates approved activity spaced 15 seconds apart. It also splits paced threats and even some fast bursts.'
+      ][revision]}</p></section>
+    <section><h2>MITRE ATT&CK coverage</h2>
+      ${table(['ID','Rules','Tests','Caught'],coverage.map(([id,m,t,h])=>[id,m,t,t?h:'—']))}
+      <small>Mapped rules · threat sequences tested · threats detected</small></section></div>
+    <section><h2>Decision review · ${counts.FP} false alarms · ${counts.FN} misses</h2>
+    <p>Expand a sequence to inspect its threshold and expected label. Failures appear first.</p>
+    ${rows.map((r,i)=>({...r,prior:base.rows[i].outcome})).sort((a,b)=>a.outcome.localeCompare(b.outcome)).map(r=>
+      `<details><summary><b class="${r.outcome.startsWith('F')?'Medium':''}">${revision?r.prior+' → ':''}${r.outcome}</b> · ${r.scenario} / ${r.sample}</summary>
+      <p>${r.code} · ${r.target} · Expected ${r.threat?'threat':'benign'} · ${r.size} observations${r.size>1?' spaced '+r.step+'s apart':''}.</p>
+      Peak ${r.peak} of ${r.threshold} required ${r.unit} within ${windows[revision]}s.
+      ${r.outcome==='FN'?'Missed because the observations fell across multiple windows.':r.outcome==='FP'?'False alarm because benign activity met the same threshold as a threat.':r.threat?'Threat detected.':'Correctly stayed quiet.'}</details>`).join('')}</section>`
+}
+
 function log(text) {
   clock+=1
   current.log.unshift([clock,text])
@@ -297,6 +384,10 @@ function act(action) {
   const [name,arg]=action.split(':')
   const c=current
   switch(name) {
+    case 'benchmark':
+      revision=byId('revision').selectedIndex
+      byId('scores').innerHTML=scoreboard()
+      return
     case 'go': return navigate(arg)
     case 'case':
       current=cases.find(item=>item.id===Number(arg))
@@ -379,3 +470,4 @@ document.querySelector('nav').onclick=e=>{
 }
 byId('reset').onclick=()=>{reset();message('Demo restored · All changes cleared')}
 reset()
+if(location.hash==='#quality') navigate('quality')

@@ -154,3 +154,8 @@
 - Final checkpoint on feature/detection-quality. app.py, quality.py, detection.py, lab.py, incident_pdf.py, recovery.py and schema.sql support isolated simulation benchmarks. static/{index.html,hunting.js,workspace.js,quality.js,style.css} add the workspace. README.md and docs/operations.md document scoring, limits and rollback.
 - test_quality.py and test_recovery.py checks passed. Targeted SQLite 7/7, targeted local PostgreSQL 6/6, full SQLite regression 86/86. browser_phase8.py passed local desktop and mobile Chromium including regression warnings, history, exports, stream gating and encrypted restore. Fixed the browser selector to use the accessible combobox role.
 - Next step is PR review. No deployment or production tests. Lab v1 is limited to seven synthetic scenarios, four sequences per target and the latest 25 evaluations. Keep a pre-upgrade snapshot for rollback.
+
+## Pages detection quality review
+- Based on merged PR #16 (4429ce1). pages/demo.js and demo.css add an isolated Lab v1 benchmark with three synthetic window versions and a #quality entry point. README.md, docs/pages.md and docs/portfolio/quality-{1440,390}.png show the trade-off.
+- tools/check_pages.py --capture verified 84 decisions, metrics and coverage against Python, navigation, reset, prior workflows and static-only requests at 1440, 768, 390 and 320 px. Local SQLite suite passed 86/86.
+- Browser fixtures model these seven targets only. No production metrics or credentials. Pending review and separate approval for manual Pages publication.

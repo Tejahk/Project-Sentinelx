@@ -14,6 +14,17 @@ This separate walkthrough runs in the browser. No login, provider keys, backend 
 
 For a longer review, run **Password spraying** in the simulation lab. Three accounts share a single source. In **Rule preview**, choose Failed sign-in, threshold 3 and 60 seconds. Compare grouping by account with grouping by IP. The preview counts qualifying windows within each run, across the whole demo. Expand a match to see the records behind it. The MITRE view groups cases by technique.
 
+## Detection quality in one minute
+
+After publication, open [Detection quality](https://tejahk.github.io/Project-Sentinelx/#quality). For local review, [start the static server](#local-preview-and-verification) and open `http://127.0.0.1:8592/#quality`. [Desktop screenshot](portfolio/quality-1440.png) · [Mobile screenshot](portfolio/quality-390.png)
+
+1. **Inspect v1.** The default 300-second window runs on entry. Expand the paced brute-force miss. Five attempts spaced 120 seconds apart span 480 seconds. Only three fit in one window.
+2. **Choose v2 and run the benchmark.** A 900-second window catches the slower attempts. Check the benign row of the confusion matrix. An approved VPN switch still looks like an unusual login.
+3. **Run v3.** Ten seconds eliminates those false alarms but loses five previously detected threats. Expand the PowerShell burst. Eight events spaced two seconds apart span fourteen seconds. Only six fit. Would better context about authorized activity help more than shortening every window?
+4. **Check coverage.** Rules count technique mappings, tests count labelled threat sequences, and caught counts true positives. A dash means untested. A zero in the last column means tested and missed.
+
+The demo recomputes one decision per sequence from Lab v1 counts and spacing. Each sequence has one correlation group and unique values for any distinct field. The browser compares illustrative window settings against v1, independent of the case queue. It never reads saved rules or activates changes. The [full analyzer](operations.md#detection-quality) can compare actual saved simulation revisions. Neither benchmark estimates production accuracy.
+
 ## Boundaries
 
 - All cases and timestamps are synthetic. Each scenario adds a predefined training case and its evidence. The browser exercises a small threshold evaluator. The [Flask demo](demo.md) runs the full detection engine and authorization checks.
@@ -29,7 +40,7 @@ From the repository root, serve only the demo directory.
 python3 -m http.server 8592 --bind 127.0.0.1 --directory pages
 ```
 
-Open **http://127.0.0.1:8592/**. Stop the server with Ctrl+C. For regression testing with Playwright Python and Chromium installed, run `python tools/check_pages.py`. The test stages only the public files on a loopback server under the project path. It checks the UI at four widths, checks the download against the reviewed PDF and rejects unexpected browser requests.
+Open **http://127.0.0.1:8592/**. Stop the server with Ctrl+C. For regression testing with the application dependencies, Playwright Python and Chromium installed, run `python tools/check_pages.py`. Use `--capture` to update both analyzer screenshots. The test compares the browser decisions, scores and technique counts with the Python analyzer. It stages only the public files on a loopback server under the project path. It checks the UI at four widths, checks the download against the reviewed PDF and rejects unexpected browser requests.
 
 ## Publish only after approval
 

@@ -129,3 +129,19 @@ aside p{font-size:13px;color:#c5e1dd;margin:7px 0}
  #graph svg{touch-action:manipulation}
  .vertex.event .halo{r:25px}
 }
+.benchmark,#scores>.row{margin-bottom:14px}
+.benchmark p:last-child{margin-bottom:0}
+.benchmark select{width:auto;max-width:100%}
+#scores .row b:not(.High),#scores summary b:not(.Medium){color:var(--mint)}
+#scores table{border-collapse:collapse;width:100%;margin:10px 0;font-variant-numeric:tabular-nums}
+#scores td,#scores th{padding:5px 2px;text-align:right;border-bottom:1px solid var(--line)}
+#scores th{color:var(--ink);font-weight:500}
+#scores tr>:first-child{text-align:left}
+#scores summary{line-height:1.6}
+.benchmark{background:linear-gradient(115deg,#102724,var(--panel) 75%)}
+.benchmark p{color:#b7cdca;font-size:13px}
+@media(min-width:1050px){
+ .benchmark{display:grid;grid-template-columns:1fr auto;column-gap:16px}
+ .benchmark .actions{grid-column:2;grid-row:1/3}
+ .benchmark p:last-child{grid-column:1/-1}
+}

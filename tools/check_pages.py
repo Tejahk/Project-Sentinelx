@@ -1,14 +1,19 @@
-"""Exercise the public artifact on loopback. Requires Playwright and Chromium only."""
+"""Exercise the public artifact on loopback. Requires app dependencies, Playwright and Chromium."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import threading
 
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+import quality
+import lab
+
 FILES = {'index.html', 'demo.js', 'demo.css', 'sample.pdf'}
 
 
@@ -53,6 +58,33 @@ def exercise(browser, url, width):
 
     assert metrics()==['24','7','3','0']
     check()
+    nav('quality')
+    for index, seconds in enumerate((300,900,10)):
+        page.select_option('#revision',index=index)
+        click('benchmark')
+        check()
+        settings = [(s[2],s[5],seconds) for s in lab.LIBRARY] if index else []
+        expected = quality.evaluate(settings,[],lab.LIBRARY)
+        result = page.evaluate('benchmark(windows[revision])')
+        m = expected['metrics']
+        assert metrics()==[f'{m[k]:.1%}' for k in ('precision','recall','f1','fpr')]
+        assert result['counts']=={k:m[k] for k in ('TP','FN','FP','TN')}
+        assert result['coverage']==[[c[k] for k in ('code','mapped','tested','detected')] for c in expected['coverage']]
+        for row,ref in zip(result['rows'],expected['rows'],strict=True):
+            assert all(row[k]==ref[k] for k in ('scenario','sample','outcome'))
+            assert row['threat']==ref['expected']
+        assert page.locator('#scores details').count()==28
+        assert ('Regression warning' in page.inner_text('#scores'))==(index==2)
+    page.locator('#scores summary').first.press('Enter')
+    assert 'Missed because' in page.inner_text('#scores details[open]')
+    if '--capture' in sys.argv and width in (1440,390):
+        page.evaluate('window.scrollTo(0,0)')
+        page.screenshot(path=ROOT/f'docs/portfolio/quality-{width}.png', full_page=False)
+    page.click('#reset')
+    nav('quality')
+    assert page.evaluate('revision')==0
+    nav('overview')
+    assert metrics()==['24','7','3','0']
     click('node:event24')
     assert page.locator('#inspect .record').count()==1
     page.locator('.vertex.source').press('Enter')
@@ -146,6 +178,10 @@ def exercise(browser, url, width):
     assert metrics()==['24','7','3','0']
     assert page.evaluate('localStorage.length + sessionStorage.length')==0
     assert not page.context.cookies()
+    page.goto(url+'#quality')
+    page.reload()
+    assert page.inner_text('h1')=='Detection quality'
+    check()
     assert seen=={url, url+'demo.css', url+'demo.js', url+'sample.pdf'}, seen
     check()
     page.context.close()

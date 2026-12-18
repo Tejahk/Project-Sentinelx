@@ -1,21 +1,6 @@
 function timing(data) {
   const {mttd, mttr, detected, resolved, trend} = data.metrics
-  const peak = Math.max(1, ...trend.map(t => t.count))
-  const graph = svg('svg',{viewBox:'0 0 720 68',role:'img','aria-label':'Hourly incident detections'})
-  trend.forEach(({count,ts},i) => {
-    const height = count ? Math.max(3,44*count/peak) : 1
-    const bar = svg('rect',{x:i*30+3,y:62-height,width:23,height,rx:2,fill:count?'#75acff':'#465973'})
-    const title = svg('title',{})
-    title.textContent = stamp(ts)+' · '+count+' alerts'
-    bar.append(title)
-    graph.append(bar)
-    if (count || i%4===0) {
-      const label = svg('text',{x:i*30+14,y:56-height,fill:'#bed0eb','text-anchor':'middle','font-size':11})
-      label.textContent = count || new Date(ts*1000).toTimeString().slice(0,2)+'h'
-      graph.append(label)
-    }
-  })
-  $('arrivals').replaceChildren(graph)
+  $('arrivals').replaceChildren(spark(trend.map(t=>t.count),'incidents24',trend))
   const duration = n => n == null ? '—' : n < 60 ? n+'s' : n < 3600 ? (n/60).toFixed(1)+'m' : (n/3600).toFixed(1)+'h'
   const breached = data.alerts.filter(a=>a.sla==='Breached' && a.status!=='Resolved')
   $('timing').replaceChildren(node('b','MTTD  '+duration(mttd)),node('small',detected+' detections'),
@@ -46,7 +31,7 @@ function timeline(item) {
   filter.onchange = draw
   const controls = node('div','','controls')
   controls.append(filter,sort)
-  $('notes').replaceChildren(node('h3','Investigation timeline'),controls,list)
+  $('notes').replaceChildren(node('h3','Evidence & activity'),controls,list)
   draw()
 }
 

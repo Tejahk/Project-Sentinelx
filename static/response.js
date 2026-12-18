@@ -75,6 +75,10 @@ $('briefForm').onsubmit = action(async () => {
   const root = $('brief')
   root.replaceChildren()
   const data = await api(scoped('copilot'),'POST',{alert:id,ai:$('withAI').checked})
+  showBrief(root, id, data)
+})
+
+function showBrief(root, id, data) {
   const g = data.guidance
   root.append(node('b','#'+id+' · '+data.rule), node('p',data.reason),
     node('p',data.summary), node('small','Peak risk ' + (data.risk ?? 'unscored') + ' · ' +
@@ -85,8 +89,8 @@ $('briefForm').onsubmit = action(async () => {
   else root.append(node('small','Non-AI analysis · ' + (g.provider ? g.provider + ' · ' : '') + g.status))
   root.append(node('h3','Supporting events · latest ' + data.citations.length + ' of ' + data.count))
   for (const e of data.citations) root.append(node('p','#'+e.id+' · '+e.kind+' · '+stamp(e.ts)))
-  root.append(button('Review evidence',()=>openCase(id)))
-})
+  if (root.closest('#caseAI') == null) root.append(button('Review evidence',()=>openCase(id)))
+}
 
 $('publicIP').oninput = () => {
   $('consent').checked = false

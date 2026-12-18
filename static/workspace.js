@@ -78,10 +78,10 @@ function renderSummary(data) {
   notifications(data.alerts)
   const chart = svg('svg',{viewBox:'0 0 600 148',role:'img','aria-label':'Hourly event counts'})
   const peak = Math.max(1,...data.trend.map(t => t.count))
-  for (const y of [12,64,116]) chart.append(svg('path',{d:'M0 '+y+'H600',stroke:'#293950'}))
+  for (const y of [12,64,116]) chart.append(svg('path',{d:'M0 '+y+'H600',stroke:'#203031'}))
   for (const [i,t] of data.trend.entries()) {
     const h = t.count ? Math.max(3,104*t.count/peak) : 0
-    const bar = svg('rect',{x:i*25+3,y:116-h,width:18,height:h,rx:2,fill:'#52d7c2'})
+    const bar = svg('rect',{x:i*25+3,y:116-h,width:18,height:h,rx:2,fill:'#48c4b5'})
     const title = svg('title',{})
     title.textContent = stamp(t.ts) + ' · ' + t.count + ' events'
     bar.append(title)
@@ -100,8 +100,8 @@ function renderSummary(data) {
   const legend = node('div','')
   let offset = 0
   const circle = {cx:60,cy:60,r:47,fill:'none','stroke-width':12,pathLength:100}
-  ring.append(svg('circle',{...circle,stroke:'#263650'}))
-  for (const [level,color] of [['High','#ff8295'],['Medium','#ffc16c']]) {
+  ring.append(svg('circle',{...circle,stroke:'#213032'}))
+  for (const [level,color] of [['High','#ff777d'],['Medium','#eab362']]) {
     const count = data.alerts.filter(a => a.severity === level).length
     const part = total ? 100*count/total : 0
     if (part) ring.append(svg('circle',{...circle,stroke:color,'stroke-dasharray':part+' 100',
@@ -136,6 +136,8 @@ function clearCase() {
   $('edit').hidden = $('exports').hidden = $('report').hidden = true
   $('notes').replaceChildren()
   $('connections').replaceChildren()
+  $('caseSteps').replaceChildren()
+  $('caseAI').replaceChildren()
 }
 async function pivot(value) {
   $('query').reset()

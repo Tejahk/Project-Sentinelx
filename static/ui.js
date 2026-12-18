@@ -54,6 +54,8 @@ async function inspect(alert) {
   $('note').value = ''
   $('edit').hidden = role !== 'analyst'
   renderTimeline(item)
+  lifecycle(item, $('caseSteps'))
+  assistantPanel(item, $('caseAI'))
 }
 async function refresh(background = false) {
   const requestRevision = revision
@@ -76,14 +78,36 @@ async function refresh(background = false) {
   $('login').hidden = true
   $('demo').hidden = view !== 'overview' || role !== 'analyst' || source !== '1'
   const open = data.alerts.filter(a => a.status !== 'Resolved')
-  const stats = {'Events': data.total, 'Unresolved': open.length,
-    'High severity · open': open.filter(a => a.severity === 'High').length, 'Resolved': data.alerts.length - open.length}
-  $('metrics').replaceChildren(...Object.entries(stats).map(([key, value]) => {
-    const tile = node('div', key, 'metric')
-    tile.append(node('strong', value))
+  const recent = data.metrics.trend
+  const series = rows => {
+    const buckets = new Map(recent.map(t=>[t.ts,0]))
+    for (const a of rows) {
+      const ts = Math.floor(a.detected/3600)*3600
+      if (a.detected != null && buckets.has(ts)) buckets.set(ts,buckets.get(ts)+1)
+    }
+    return [...buckets.values()]
+  }
+  const high = open.filter(a=>a.severity==='High')
+  const resolved = queue.filter(a=>a.status==='Resolved')
+  const stats = [
+    ['Event stream', data.total, 'stream',data.trend.map(t=>t.count)],
+    ['Active incidents',open.length,'incidents',series(open)],
+    ['High severity · open',high.length,'Incident',series(high)],
+    ['Resolved',resolved.length,'attack',series(resolved)]
+  ]
+  $('metrics').replaceChildren(...stats.map(([title,value,icon,points],index)=>{
+    const tile=node('div','','metric')
+    const label=node('span', title)
+    label.prepend(symbol(icon,15))
+    tile.append(label,node('strong',value.toLocaleString()),spark(points,'m'+index))
     return tile
   }))
+  const online = data.collectors.filter(c=>c.online && c.health==='ok').length
+  $('clock').classList.toggle('degraded',source==='0' && (!online || online<data.collectors.length))
+  $('clock').textContent = source==='0' ? online+' / '+data.collectors.length+' collectors healthy' :
+    'Simulation · '+data.total.toLocaleString()+' events'
   renderSummary(data)
+  if (view === 'overview') graph.refresh(data,source,!background)
   if (view !== 'incidents') return
   filterQueue()
   if (background && selected != null) return
@@ -147,13 +171,13 @@ $('demo').onclick = action(async () => {
 // Poll the live queue without replacing an analyst's in-progress investigation.
 setInterval(async () => {
   if (polling || document.hidden || $('workspace').hidden ||
-      !(view === 'stream' ? !paused : ['overview','incidents','endpoints'].includes(view) && $('source').value === '0')
+      !(view === 'stream' ? !paused : view === 'overview' || ['incidents','endpoints'].includes(view) && $('source').value === '0')
       || document.querySelector('main').inert) return
   polling = true
   try {
     if (view === 'stream') await search(page, current, true)
     else await refresh(true)
   }
-  catch { $('sync').textContent = 'Live update failed · data may be stale' }
+  catch { $('sync').textContent = 'Update failed · data may be stale' }
   finally { polling = false }
 }, 10000)

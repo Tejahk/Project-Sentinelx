@@ -52,6 +52,14 @@ def exercise(page, password, mobile):
     wait()
     tab('feeds')
     assert page.locator('#feedTable tbody tr').count()==5
+    guide = Path('docs/operations.md').read_text()
+    for title, heading in [('Windows collector', 'Windows live telemetry'),
+                           ('File shipper', 'Connect authorized log files')]:
+        link = page.get_by_role('link', name=title)
+        assert link.is_visible()
+        assert heading in [line.lstrip('# ') for line in guide.splitlines() if line.startswith('#')]
+        anchor = heading.lower().replace(' ', '-')
+        assert link.get_attribute('href') == 'https://github.com/Tejahk/Project-Sentinelx/blob/main/docs/operations.md#' + anchor
     snap('sources')
     click('#feedTable button')
     assert page.input_value('#huntSource')

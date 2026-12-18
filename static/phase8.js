@@ -54,11 +54,15 @@ async function loadFeeds() {
   for (const [key,label] of Object.entries(sourceNames)) {
     if (!['lab','legacy'].includes(key)) chips.append(node('span',label,'tag'))
   }
-  const docs=node('a','Collector setup ↗')
-  docs.href='https://github.com/Tejahk/Project-Sentinelx#phase-8'
-  docs.target='_blank'
-  docs.rel='noopener noreferrer'
-  guide.append(chips,docs)
+  const guides=node('div','','chips')
+  for (const [title,anchor] of [['Windows collector','windows-live-telemetry'],['File shipper','connect-authorized-log-files']]) {
+    const link=node('a',title+' ↗')
+    link.href='https://github.com/Tejahk/Project-Sentinelx/blob/main/docs/operations.md#'+anchor
+    link.target='_blank'
+    link.rel='noopener noreferrer'
+    guides.append(link)
+  }
+  guide.append(chips,guides)
   const focused=document.activeElement.dataset?.feed
   const scrollLeft=$('feedTable')?.querySelector('.scroll')?.scrollLeft || 0
   root.replaceChildren(stats(badge('Sources',rows.length),badge('Accepted',sum('accepted')),

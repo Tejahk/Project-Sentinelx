@@ -26,7 +26,7 @@ This is a disposable local admin account so you can save rules. The launcher sup
 **Public demo.** In a second terminal at the repository root, run this isolated Windows collector replay test.
 
 ```bash
-.venv/bin/python -m unittest -v test_telemetry.Windows.test_replay_restart_and_detection
+env -u SX_TEST_POSTGRES .venv/bin/python -m unittest -v test_telemetry.Windows.test_replay_restart_and_detection
 ```
 
 Read the [assertions](../test_telemetry.py#L53-L66). Five masked Security 4625 fixtures are accepted. After restart, resubmitting the batch yields five duplicates and no new events. The test uses its own database and leaves the demo empty.

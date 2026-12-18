@@ -132,3 +132,9 @@
 - tools/demo.py starts the existing app on loopback with temporary SQLite and independent named credentials. Updated .gitignore for local backups, SQLite and keys. No application, deployment or database configuration changes.
 - 80 tests passed with SQLite and 80 with local PostgreSQL selected, including SQLite-specific coverage. Desktop and mobile browser checks and encrypted restore passed. Verified the demo through PDF export in Chromium and reran the isolated Windows replay test. Checked 99 local document references, rendered the README at 960 and 390 pixels and reviewed tracked files with detect-secrets. The sole finding was a synthetic invalid-input fixture.
 - Network gateway blocked Render and external vendor documentation checks. No production access, live provider calls or new device collection. Pending PR review.
+
+## PR #14 portfolio review
+- Replaced the obsolete Log sources link in static/phase8.js with separate Windows and file setup links in docs/operations.md. browser_phase8.py checks both anchors. Updated the desktop and mobile registry captures. The links target main, where the new guide will appear upon merge.
+- Verified a fresh branch clone and requirements-only install through local Chromium PDF export. Checked rejection of an inherited analyst token, exclusion of provider and database settings, temporary directory permissions and cleanup. docs/demo.md now clears the optional test database override for the Windows fixture.
+- 80 unit tests, the isolated Windows replay, desktop and mobile browser checks and encrypted restore passed locally. Validated 99 relative references and inspected 17 screenshots and three simulation PDFs. Reviewed the tracked-file and extracted-media secret scans. No exposed credentials found.
+- The gateway denied checks of Render, AI Studio, Gemini pricing and DigitalOcean pricing. External availability remains unverified. No production login, merge or deployment.

@@ -109,11 +109,7 @@ def receive(conn, host, data, digest):
             if conn.execute('''SELECT 1 FROM windows_events
                     WHERE hostname=? AND record_id=? AND occurred=?''', identity).fetchone():
                 continue
-            result = store_event(conn, event, ts)
-            conn.execute('''INSERT INTO windows_events
-                (event,hostname,record_id,occurred,event_id,logon_type,received)
-                VALUES(?,?,?,?,?,?,?)''',
-                         (result['event'], *identity, row['event_id'], row['logon_type'], now))
+            store_event(conn,event,ts,windows=(*identity,row['event_id'],row['logon_type'],now))
             accepted += 1
         conn.execute('''UPDATE collectors SET seen=?,health=?,build=?,accepted=accepted+?
                         WHERE hostname=?''', (now, health, build, accepted, host))

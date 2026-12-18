@@ -1,6 +1,6 @@
 # Sentinel X
 
-A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite or optional PostgreSQL stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
+A single-node mini-SIEM for triaging Windows, Linux, syslog, web and structured security events. Flask serves a same-origin dashboard and JSON API. SQLite or optional PostgreSQL stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
 
 ## SOC workspace
 
@@ -11,6 +11,74 @@ Choose Live or Simulated in the command center. ThreatGraph displays up to 16 ma
 - Select a node or press Enter to inspect evidence. Drag the background to pan, zoom with +/− or Shift + wheel, and use the crosshair to reset. Filter by incident severity or unlinked events. Use Threat Hunting for older records.
 - While visible, the command center polls every 10 seconds. Metrics cover the selected stream. Sparklines group events by event hour and incidents by detection hour for their current status over 24 hourly buckets. Collector health appears only for live data.
 - Open an investigation to review the queue, update the incident and inspect its timeline. Analysts and admins can explicitly request Copilot guidance. The existing provider privacy controls and labelled local fallback apply.
+
+## Phase 8
+
+| Workspace | Desktop | Mobile |
+| --- | --- | --- |
+| Log sources | [Registry](docs/phase8/sources.png) | [Registry](docs/phase8/sources-mobile.png) |
+| Rule builder | [Definition and preview](docs/phase8/builder.png) | [Definition and preview](docs/phase8/builder-mobile.png) |
+| Simulation lab | [Library and results](docs/phase8/lab.png) | [Library and results](docs/phase8/lab-mobile.png) |
+
+Screenshots use synthetic fixtures in a disposable local database. The importer tests exercise the live ingestion path locally. Use the **Simulation lab** for training on a hosted instance.
+
+### Connect authorized log files
+
+Keep the Windows collector and its existing enrollment unchanged. For Linux, copy `log_shipper.py` and `collector.py` together onto an authorized machine with Python 3.12. Run with least-privilege read access to stable files. Use a private shell or inject secrets with a protected service environment. The existing `SX_COLLECTOR` bearer is a privileged shared ingestion token. Restrict it to trusted shippers. Create a separate random 64-hex-character `SX_MASK_KEY` in your secret manager for local pseudonymization. Keep it stable and local. Changing it breaks historical correlation and replay detection.
+
+```bash
+read -rsp 'Collector bearer: ' SX_COLLECTOR && echo && export SX_COLLECTOR
+read -rsp 'Local masking key: ' SX_MASK_KEY && echo && export SX_MASK_KEY
+origin=https://project-sentinelx.onrender.com
+python3 log_shipper.py "$origin" linux auth-01 /private/auth.log --year 2026
+python3 log_shipper.py "$origin" syslog os-01 /private/syslog --year 2026
+python3 log_shipper.py "$origin" apache http-01 /private/apache-access.log
+python3 log_shipper.py "$origin" nginx edge-01 /private/nginx-access.log
+python3 log_shipper.py "$origin" json service-01 /private/events.jsonl
+unset SX_COLLECTOR SX_MASK_KEY
+```
+
+Choose the applicable command, replace the file path and year, and use an approved non-personal sensor alias matching `[a-z][a-z0-9-]{0,30}`. These commands ingest **live records** and may generate real notifications. Verify HTTPS origin and trusted proxy configuration before use. Each invocation reads a UTF-8 file once. It retries transient failures, reports counts only and skips malformed or unsupported lines. Replaying an unchanged file is safe. Identity is scoped to source and sensor and uses a keyed digest of byte offset and line. Rotation, reformatting or changed keys can defeat deduplication. Use stable, nonoverlapping exports. This importer does not tail files.
+
+- Linux accepts OpenSSH password/public-key failure and success lines and sudo denial indicators. Syslog accepts generic messages and sudo warnings. Use RFC 3339 timestamps with offsets or classic English month/day/time in UTC with an explicit year. Split classic files at year boundaries. No general RFC 5424 decoder is included.
+- Apache and Nginx accept common/combined access lines with explicit UTC offsets. Only the HTTP status and event class survive parsing. Sensitive path indicators are heuristic signals. A match does not prove compromise.
+- JSON Lines uses one object per line. Supply Unix seconds `ts`, an IP string `ip`, and `kind` from `failure`, `success`, `system`, `privilege`, `web` or `web_probe`. Authentication requires `account`. Web events require numeric `http_status`. Avoid personal data in sensor names and rule labels.
+
+The shipper masks accounts and IPs with domain-separated HMAC-SHA256. Local system messages use a masked originating host as the source identifier. Raw messages, URL paths, queries and user agents remain on the sender. The transport reuses the Windows HTTPS client with certificate and hostname checks. For another authorized producer, follow `log_shipper.mask` and send `POST /api/ingest` with the collector bearer and JSON containing `source`, `sensor`, `rejected` (local skip count) and `events`. Each event must have exactly these fields.
+
+| Field | Wire format |
+| --- | --- |
+| id | 64 lowercase hexadecimal digest characters |
+| ts | Positive integer Unix seconds, at most 60 seconds ahead |
+| kind | Source-specific class from the list above |
+| ip | Masked identifier, fd00 followed by seven groups of four lowercase hex digits |
+| account | u- followed by 32 lowercase hex digits, or null when absent |
+| http_status | 100–599 for web events, otherwise null |
+
+Limits are 16 records and 8 KiB per request, 60 requests per minute per worker across masked feeds and 100 source/sensor pairs. Invalid batches roll back atomically. Empty batches report contact. File status describes last receipt, not continuous availability. Check **Live events → Log sources**, then select a sensor to hunt. Event stream, hunting and ThreatGraph support source filters. ThreatGraph filters within its 50 latest records and displays 16. Use hunting for older data.
+
+### Rules and simulations
+
+All ingestion routes share `detection.store_event`. The event projection includes event time, receipt time, stream, type, source, hostname or sensor, account, source identifier and optional Windows or HTTP evidence. Older API events use source `legacy`. Existing Windows events use `windows`. Rule previews are read-only. Matching uses typed comparisons on fixed fields with AND/OR across up to four groups of four conditions. Missing values never match. The correlation key is account, IP identifier, hostname or source. The builder never executes rule text.
+
+1. Choose a stream and open **Rule builder**. Select **New draft**, choose conditions and set window (1–86400 seconds), threshold (1–50), severity, fixed custom risk (1–100) and an allowed ATT&CK technique.
+2. **Preview matches** shows qualifying windows and the latest evidence among up to 500 recent events. Each qualifying event is a hit. Open incidents consolidate repeated hits. During ingestion only the newest 500 records in the applicable event-time window are considered. Late records do not replay later detections. High-volume windows can undercount. Use ordered inputs.
+3. Save or disable a rule by creating a revision. Each stream supports 20 named definitions. The latest 100 versions per rule are shown. Loading history or validated JSON creates a draft. Review before saving. Exports can contain local identifiers, so store them privately. Names are immutable and concurrent stale edits are rejected.
+4. Viewers can read definitions and results. Analysts can preview and run scenarios. Rule saves follow built-in policy, including shared analyst access when enabled. Use named-only mode for strict admin-only editing. Only named admins can reset a lab run.
+5. Select **Simulated events → Simulation lab**. Compare expected defaults with observed results, open ThreatGraph or a case and use the existing opt-in Copilot and dry-run SOAR workflow. The lab creates synthetic records locally, with a distinct correlation scope for every run. No shell commands, endpoint actions or outbound incident deliveries run. Configured thresholds may change results. Explicit AI requests retain provider privacy controls.
+6. Up to 25 active runs are allowed. Reset deletes that run's events, cases, notes and approvals. Unlink any external cases first. Audit entries and retired IDs remain. A reset is irreversible without a backup.
+
+### Upgrade and verification
+
+No additional server secrets or runtime dependencies are required. Before upgrading, pause writers, download and verify an encrypted recovery file and preserve all existing Render secrets and database settings. Build with `pip install -r requirements-postgres.txt` for Neon or `pip install -r requirements.txt` for private persistent SQLite. Keep the existing one-worker start command.
+
+```bash
+gunicorn --no-control-socket --workers 1 --bind 0.0.0.0:$PORT 'app:create_app()'
+```
+
+Startup adds origins, feeds, revisions, lab_runs and indexes idempotently. Allow time for the event-time index on large databases. Use the existing verified TLS PostgreSQL configuration on Render Free. The free local filesystem is ephemeral. Confirm sign-in, both streams, source inventory and an isolated simulation before resuming writers. Verify backup size against the existing 16 MiB limit. For rollback, restore the pre-upgrade snapshot into a clean database running the prior release before switching back. Older code does not understand the new snapshot layout.
+
+Run `python -m unittest` for SQLite. With the PostgreSQL driver installed and a disposable local PostgreSQL socket, set `SX_TEST_POSTGRES='host=/path/to/socket dbname=postgres'` and rerun the same command. Tests create temporary schemas. SQLite file-format tests always run on SQLite. Optional browser checks require the project virtualenv at `.venv`, Playwright Python, OpenSSL and Chromium at `/usr/bin/chromium`. Run `python browser_phase8.py` from the repository root. Use `--capture` to update screenshots. The test creates an isolated HTTPS server and test-only certificate on localhost port 8598.
 
 ## Local setup
 
@@ -301,7 +369,7 @@ Confirm directory mode 700 and owner sentinel. Confirm the same record and regis
 Recovery is disabled by default. Configure both settings together in the service secret manager. Use two independent random 64-character lowercase hex values, separate from all role tokens.
 
 - `SX_BACKUP_TOKEN` authorizes the recovery operator only. Keep this out of URLs and logs. Rotate it independently.
-- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2, 3, 4 or 5 schema. Older snapshots clear Phase 5 timings and deliveries. PostgreSQL uses the same signed SQLite format. Phase 2 and 3 restores clear playbook history and notifications. Pending approvals always expire on restore. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
+- `SX_BACKUP_KEY` signs snapshots with HMAC-SHA256. Keep it server-side and escrow a secure copy. Restoring requires the original signing key and the exact Phase 2, 3, 4, 5–7 or 8 schema. Pre-Phase 8 snapshots clear custom rules, file source metadata and lab runs. Pre-Phase 5 snapshots also clear timings and deliveries. PostgreSQL uses the same signed SQLite format. Phase 2 and 3 restores clear playbook history and notifications. Pending approvals always expire on restore. Restoring a Phase 2 snapshot clears priority overrides, case links and activity history. Changing it invalidates old backups.
 
 Use a trusted browser at `/assets/recovery.html` over HTTPS. The proxy must forward HTTPS accurately to Gunicorn from a trusted address, accept the backup size and never log authorization or bodies. Only local development allows HTTP on loopback. Avoid direct API downloads. The signed SQLite bytes travel over TLS and the browser encrypts the downloaded file with AES-256-GCM and PBKDF2-SHA256 (600,000 iterations). The file contains all streams, notes and collector authentication digests. Store it off-service with restricted access.
 

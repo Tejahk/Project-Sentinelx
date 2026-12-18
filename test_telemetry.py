@@ -107,6 +107,23 @@ class Windows(unittest.TestCase):
         for private in ('Synthetic', '192.0.2.7', self.secret, self.registration['digest']):
             self.assertNotIn(private, str([case, live]))
 
+    def test_windows_builder_and_filter(self):
+        spec = dict(name='Windows authentication',severity='Medium',risk=45,enabled=True,
+                    key='hostname',technique='T1110',seconds=60,threshold=2,
+                    groups=dict(mode='AND',items=[dict(mode='AND',items=[
+                        dict(field='source',op='is',value='windows'),
+                        dict(field='event_id',op='is',value=4625)])]))
+        reply = self.client.patch('/api/builder?simulated=0',headers=self.admin,
+                                  json=dict(rule=spec,version=0))
+        self.assertEqual(reply.status_code,200)
+        self.send([self.event(1),self.event(2)])
+        cases=self.dashboard()['alerts']
+        self.assertEqual(cases[0]['rule'],'Custom · Windows authentication v1')
+        for source,count in [('windows',2),('linux',0)]:
+            result=self.client.post('/api/hunt?simulated=0',headers=self.admin,
+                                    json=dict(page=1,filters=dict(source=source)))
+            self.assertEqual(len(result.json['events']),count)
+
     def test_extended_channel_and_privacy(self):
         for n, (eid, kind, name) in enumerate([
             (4688,'process','Process burst'), (4688,'powershell','PowerShell burst'),

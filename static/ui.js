@@ -13,6 +13,14 @@ async function api(path, method = 'GET', body) {
     body: JSON.stringify(body)
   })
   if (response.status === 401 && named && path !== 'login') location.reload()
+  if (path.startsWith('builder')) {
+    if (response.status===400) throw Error('Invalid rule. Check groups, field types, operators and numeric limits.')
+    if (response.status===409) throw Error('Rule name or version conflict, or 20 rules already exist. Refresh before retrying.')
+  }
+  if (path.startsWith('lab') && response.status===409) {
+    throw Error(path.startsWith('lab/reset') ? 'Unlink this run from other cases before resetting.' :
+      'The lab has 25 active runs. Ask an admin to reset one before continuing.')
+  }
   if (!response.ok) throw Error(({400:'Check fields and linked alert IDs in this stream.',
     401:'Invalid credentials',429:'Too many requests. Wait one minute.',403:'Permission denied',409:'Already exists or changed. Refresh and retry.'})[response.status]
     || 'Request failed · ' + response.status)
@@ -61,7 +69,7 @@ async function inspect(alert) {
 async function refresh(background = false) {
   const requestRevision = revision
   const source = $('source').value
-  const data = await api('dashboard?simulated=' + source)
+  const data = await api('dashboard?simulated=' + source + (graphRun && source==='1' ? '&run='+graphRun : ''))
   if (requestRevision !== revision) return
   renderEndpoints(data.collectors)
   $('sync').textContent = 'Updated ' + new Date().toLocaleTimeString()
@@ -105,7 +113,7 @@ async function refresh(background = false) {
   }))
   const online = data.collectors.filter(c=>c.online && c.health==='ok').length
   $('clock').classList.toggle('degraded',source==='0' && (!online || online<data.collectors.length))
-  $('clock').textContent = source==='0' ? online+' / '+data.collectors.length+' collectors healthy' :
+  $('clock').textContent = source==='0' ? online+' / '+data.collectors.length+' Windows collectors healthy' :
     'Simulation · '+data.total.toLocaleString()+' events'
   renderSummary(data)
   if (view === 'overview') graph.refresh(data,source,!background)
@@ -171,12 +179,14 @@ $('demo').onclick = action(async () => {
 
 // Poll the live queue without replacing an analyst's in-progress investigation.
 setInterval(async () => {
-  if (polling || document.hidden || $('workspace').hidden ||
-      !(view === 'stream' ? !paused : view === 'overview' || ['incidents','endpoints'].includes(view) && $('source').value === '0')
-      || document.querySelector('main').inert) return
+  const live = $('source').value === '0'
+  const active = view==='overview' || (view==='stream' && !paused) ||
+    (live && ['feeds','incidents','endpoints'].includes(view))
+  if (!active || polling || document.hidden || $('workspace').hidden || document.querySelector('main').inert) return
   polling = true
   try {
-    if (view === 'stream') await search(page, current, true)
+    if (view==='feeds') await loadFeeds()
+    else if (view === 'stream') await search(page, current, true)
     else await refresh(true)
   }
   catch { $('sync').textContent = 'Update failed · data may be stale' }

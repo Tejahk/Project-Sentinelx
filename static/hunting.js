@@ -14,10 +14,11 @@ function evidenceRow(e) {
   summary.append(node('span',stamp(e.ts)), node('small','#' + e.id),
     node('span',[e.event_id,e.kind].filter(Boolean).join(' '),e.kind === 'failure' ? 'High' : ''),
     node('span',e.hostname || e.ip))
+  if (e.source) summary.append(node('small',sourceNames[e.source]))
   line.append(summary)
   line.append(node('p', [e.simulated ? 'Simulated' : 'Live', e.hostname ? 'Masked source' : 'Source',
-    e.ip, e.account || 'Port ' + e.port].join(' · ')))
-  if (e.hostname) line.append(node('p', (e.event_id === 4104 ? 'PowerShell ' : 'Security ') + e.event_id + ' · Record ' + e.record_id +
+    e.ip, e.account || (e.port ? 'Port '+e.port : e.http_status ? 'HTTP '+e.http_status : '')].join(' · ')))
+  if (e.event_id) line.append(node('p', (e.event_id === 4104 ? 'PowerShell ' : 'Security ') + e.event_id + ' · Record ' + e.record_id +
     ([4624,4625].includes(e.event_id) ? ' · Logon type ' + e.logon_type : '') + ' · ' + e.occurred + ' · Received ' + stamp(e.received)))
   for (const id of e.alerts || []) {
     line.append(button('Investigate #' + id, async () => {
@@ -59,7 +60,9 @@ function ruleForm(rule) {
 function renderAttack(rules) {
   heatmap(rules)
   $('techniques').replaceChildren()
-  for (const [code, name] of [['T1110','Brute Force'], ['T1046','Network Service Discovery'], ['T1078','Valid Accounts'], ['T1059.001','PowerShell']]) {
+  for (const [code, name] of [['T1110','Brute Force'], ['T1046','Network Service Discovery'], ['T1078','Valid Accounts'], ['T1059.001','PowerShell'],
+    ['T1110.001','Password Guessing'],['T1110.003','Password Spraying'],['T1548.003','Sudo and Sudo Caching'],
+    ['T1190','Exploit Public-Facing Application']]) {
     const mapped = rules.filter(r => r.technique === code)
     if (!mapped.length) continue
     const link = node('a', code + ' · ' + name)
@@ -74,7 +77,7 @@ function renderAttack(rules) {
 async function loadCatalog() {
   const data = await api(scoped('catalog'))
   $('ruleList').replaceChildren(...data.rules.map(ruleForm))
-  renderAttack(data.rules)
+  renderAttack([...data.rules,...data.additional])
   $('save').hidden = $('indicator').hidden = role !== 'analyst'
   $('saved').replaceChildren()
   for (const s of data.searches) {
@@ -140,6 +143,7 @@ async function search(target, filters = current, background = false) {
 }
 
 async function navigate(target) {
+  if (target!=='overview') clearRun()
   view = target
   $('sync').textContent = ''
   if (matchMedia('(max-width: 760px)').matches) collapse(true)
@@ -150,6 +154,9 @@ async function navigate(target) {
     if (active) $('heading').textContent = tab.getAttribute('aria-label')
   }
   $('demo').hidden = true
+  if (view==='builder') return loadBuilder()
+  if (view==='lab') return loadLab()
+  if (view==='feeds') return loadFeeds()
   if (['overview','incidents','endpoints'].includes(view)) return refresh()
   if (['copilot','intel','soar'].includes(view)) return loadResponse()
   if (view === 'audit') return loadAudit()
@@ -168,6 +175,8 @@ for (const tab of tabs) tab.onclick = action(() => navigate(tab.dataset.page))
 $('refresh').onclick = action(() => navigate(view))
 $('source').onchange = action(async () => {
   $('clock').textContent = ''
+  clearRun()
+  for (const id of ['feeds','builder','lab']) $(id).replaceChildren()
   graph.reset()
   resetResponse()
   selected = null

@@ -15,7 +15,8 @@ LEGACY = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
           'rule_settings', 'findings', 'evidence', 'indicators', 'searches')
 PHASE3 = LEGACY + ('case_priority', 'case_links', 'activity')
 PHASE4 = PHASE3 + ('playbook_runs', 'notifications')
-TABLES = PHASE4 + ("incident_clock", "deliveries")
+PHASE5 = PHASE4 + ("incident_clock", "deliveries")
+TABLES = PHASE5 + ("lab_runs", "origins", "feeds", "revisions")
 LIMIT = 16 * 1024 * 1024
 PREFIX = b'SentinelX-SQLite-v1\0'
 
@@ -74,11 +75,15 @@ def restore(conn, path, expected, key, data, guard):
         source.deserialize(image)
         source.execute('PRAGMA trusted_schema=OFF')
         source.execute('PRAGMA query_only=ON')
-        # Only the exact signed layouts from releases 2 through 5.
+        # Legacy signed snapshots predate the Phase 8 event-time index.
         layout = schema(source)
-        tables = next((version for version in (LEGACY, PHASE3, PHASE4)
-                       if layout == [r for r in expected if r[2] in version]), TABLES)
-        validate(source, [r for r in expected if r[2] in tables])
+        tables, target = TABLES, expected
+        for version in (LEGACY, PHASE3, PHASE4, PHASE5):
+            previous = [r for r in expected if r[2] in version and r[1]!='stream_time']
+            if layout == previous:
+                tables, target = version, previous
+                break
+        validate(source, target)
         with conn:
             conn.execute('BEGIN IMMEDIATE')
             # Block writers before comparing the safety copy. A separate reader

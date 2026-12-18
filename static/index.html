@@ -13,6 +13,7 @@
 <small>MONITOR</small>
 <button data-page="overview" class="active">Command center</button>
 <button data-page="stream">Event stream</button>
+<button data-page="feeds">Log sources</button>
 <button data-page="endpoints">System health</button>
 <small>INVESTIGATE</small>
 <button data-page="incidents">Incidents</button>
@@ -20,6 +21,8 @@
 <button data-page="indicators">IOC repository</button>
 <small>DETECTION</small>
 <button data-page="rules">Detection Rules</button>
+<button data-page="builder">Rule builder</button>
+<button data-page="lab">Simulation lab</button>
 <button data-page="attack">MITRE ATT&amp;CK</button><small>RESPONSE</small>
 <button data-page="copilot">AI Copilot</button>
 <button data-page="intel">Threat Intelligence</button>
@@ -34,17 +37,22 @@
 <div id="administration" hidden>
 <div class="controls"><button type="button" id="testNotification" disabled>Send test notification</button>
 <small role="status" id="testResult"></small></div><h2>Account access</h2><div id="accounts"></div></div></section>
+<div id="feeds" hidden></div>
+<div id="builder" hidden></div>
+<div id="lab" hidden></div>
 <div id="overview">
+<div id="scopeRun" hidden><button id="endRun">Show all graph events</button></div>
 <details id="notices" hidden><summary id="noticeTitle" aria-live="polite"></summary><div id="noticeList"></div></details>
 <div id="metrics"></div>
 <div id="analysis">
 <section id="graphCard">
 <div class="bar"><h2><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m6 7 8-3 2 10-10-7-2 9 12-2"/><circle cx="6" cy="7" r="2"/><circle cx="14" cy="4" r="2"/><circle cx="16" cy="14" r="2"/><circle cx="4" cy="16" r="2"/></svg>ThreatGraph</h2>
 <small id="graphScope"></small>
+<select id="graphSource" aria-label="Graph log source"></select>
 <select id="graphFilter" aria-label="Filter graph evidence"><option value="">All evidence</option><option>High</option><option>Medium</option><option value="free">Unlinked events</option></select>
 <button id="expandGraph" aria-label="Expand graph" title="Expand graph">⛶</button></div>
 <div id="plot">
-<svg id="network" role="group" aria-label="Observed relationships. Tab to a node and press Enter to inspect."></svg>
+<svg id="network" role="group" aria-label="Observed relationships. Tab to a node and press Enter to inspect. Pan with arrow keys."></svg>
 <p class="empty" id="graphEmpty"></p>
 <div id="camera"><button aria-label="Zoom in" id="zoomIn">+</button><button aria-label="Zoom out" id="zoomOut">−</button><button aria-label="Reset graph view" id="fitGraph" title="Reset graph view">⌖</button></div>
 <small id="graphSize"></small></div>
@@ -83,7 +91,8 @@
 <section>
 <form id="query" class="controls">
 <label>IP, account, host, record, port or event #<input name="q" maxlength="80"></label>
-<label>Outcome<select name="kind"><option value="">Any</option><option>failure</option><option>success</option><option>port</option><option>explicit</option><option>process</option><option>script_block</option><option>powershell</option></select></label>
+<label>Log source<select name="source" id="huntSource"></select></label>
+<label>Event type<select name="kind"><option value="">Any</option><option>failure</option><option>success</option><option>port</option><option>explicit</option><option>process</option><option>script_block</option><option>powershell</option><option>privilege</option><option>web_probe</option><option>web</option><option>system</option></select></label>
 <label>Windows ID<select name="event_id"><option value="">Any</option><option>4104</option><option>4624</option><option>4625</option><option>4648</option><option>4688</option></select></label>
 <label>From (local)<input name="start" type="datetime-local"></label>
 <label>Through (local)<input name="end" type="datetime-local"></label>
@@ -122,4 +131,4 @@
 <label>Playbook<select id="playbook" required></select></label><button class="primary">Dry run</button></form>
 <h2>Execution history · latest 100</h2><div id="runs"></div></section>
 <section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream. Expand a technique to see mapped rules. Slate · 0, green · 1–4, amber · 5+ alerts.</p><div id="heatmap"></div><div id="techniques"></div></section>
-</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script><script src="/assets/graph.js"></script></html>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script><script src="/assets/graph.js"></script><script src="/assets/phase8.js"></script></html>

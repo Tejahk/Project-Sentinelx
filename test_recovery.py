@@ -123,6 +123,19 @@ class Recovery(unittest.TestCase):
         self.db.rollback()
         self.assertEqual(snapshot, self.backup())
 
+    def test_signed_phase_seven_migration(self):
+        self.seed()
+        for table in reversed(recovery.TABLES[len(recovery.PHASE5):]):
+            self.db.execute(f'DROP TABLE {table}')
+        self.db.execute('DROP INDEX stream_time')
+        prior = recovery.snapshot(self.db, recovery.schema(self.db),
+                                  bytes.fromhex(os.environ['SX_BACKUP_KEY']))
+        self.client = create_app().test_client()
+        create_app()
+        self.assertEqual(self.restore(prior,self.backup()).status_code,200)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM events').fetchone()[0],2)
+        self.assertFalse(self.db.execute('SELECT * FROM origins').fetchall())
+
     def test_phase_two_migration_and_signed_restore(self):
         self.seed()
         with self.db:
@@ -135,6 +148,7 @@ class Recovery(unittest.TestCase):
         # Recreate the prior schema on the temporary test database.
         for name in reversed(recovery.TABLES[len(recovery.LEGACY):]):
             self.db.execute(f'DROP TABLE {name}')
+        self.db.execute('DROP INDEX stream_time')
         old = recovery.snapshot(self.db, recovery.schema(self.db),
                                 bytes.fromhex(os.environ['SX_BACKUP_KEY']))
         for _ in range(2):
@@ -156,6 +170,7 @@ class Recovery(unittest.TestCase):
         full = self.backup()
         for table in reversed(recovery.TABLES[len(recovery.PHASE3):]):
             self.db.execute(f'DROP TABLE {table}')
+        self.db.execute('DROP INDEX stream_time')
         old = recovery.snapshot(self.db, recovery.schema(self.db),
                                 bytes.fromhex(os.environ['SX_BACKUP_KEY']))
         self.client = create_app().test_client()
@@ -189,6 +204,7 @@ class Recovery(unittest.TestCase):
             self.db.execute("INSERT INTO notifications VALUES(1,1,NULL)")
             for table in reversed(recovery.TABLES[len(recovery.PHASE4):]):
                 self.db.execute(f'DROP TABLE {table}')
+        self.db.execute('DROP INDEX stream_time')
         old = recovery.snapshot(self.db, recovery.schema(self.db),
                                 bytes.fromhex(os.environ['SX_BACKUP_KEY']))
         self.client = create_app().test_client()

@@ -1,6 +1,9 @@
 let queue = [], paused = false
 const compact = matchMedia('(max-width: 760px)')
 const icons = {
+  feeds:'M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2',
+  builder:'M3 3h6v6H3z M15 15h6v6h-6z M3 15h6v6H3z M6 9v6 M9 6h9v9',
+  lab:'M8 3h8 M10 3v7l-7 11h18l-7-11V3 M7 15h10',
   copilot:'M10 3 13 10 20 13 13 16 10 23 7 16 1 13 7 10Z M19 1v7 M16 5h7',
   intel:'M12 2a10 10 0 1 0 .01 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20',
   soar:'M3 3h6v6H3z M15 15h6v6h-6z M6 9v9h9 M18 15V6H9',

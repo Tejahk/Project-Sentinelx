@@ -17,6 +17,10 @@ PLAYBOOKS = {
     'escalate': 'Set P1, start investigation and append an escalation note',
 }
 GUIDES = {
+    'system':'Review system service logs locally and compare with planned maintenance.',
+    'privilege':'Check sudo policy, authorization failures and administrative change records.',
+    'web':'Verify HTTP outcomes locally and compare request volume with baseline.',
+    'web_probe':'Inspect access controls, response codes and sensitive file exposure locally.',
     'process': 'Verify scheduled tasks and approved software deployments. Investigate unexpected launches locally.',
     'script_block': 'Check PowerShell logging and authorized automation. Review script provenance locally.',
     'powershell': 'Check signed administration jobs and the parent process locally. Restrict unauthorized execution after review.',
@@ -48,7 +52,7 @@ def summarize(conn, case):
     hosts = {e['hostname'] for e in events if e['hostname']}
     sources = len({e['ip'] for e in events})
     summary = ', '.join(f'{n} {kind}' for kind, n in sorted(counts.items()))
-    detail = f"{summary} · {events[-1]['ts']-events[0]['ts']}s span · {sources} distinct sources · {len(hosts)} Windows endpoints"
+    detail = f"{summary} · {events[-1]['ts']-events[0]['ts']}s span · {sources} distinct sources · {len(hosts)} endpoints"
     if case['rule'] == 'IOC match':
         guide = 'Validate indicator provenance and possible false positives before planning containment.'
     else:

@@ -149,4 +149,8 @@ class Database:
     def reset_identities(self):
         for table in IDENTITIES:
             next_id = self.execute(f'SELECT COALESCE(MAX(id),0)+1 FROM {table}').fetchone()[0]
+            if table in ('events','alerts'):
+                floor = 'last_event' if table=='events' else 'last_alert'
+                retired = self.execute(f'SELECT COALESCE(MAX({floor}),0) FROM lab_runs').fetchone()[0]
+                next_id = max(next_id, retired + 1)
             self.execute(f'ALTER TABLE {table} ALTER COLUMN id RESTART WITH {next_id}')

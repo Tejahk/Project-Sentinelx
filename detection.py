@@ -5,6 +5,7 @@ import re
 import time
 
 from dispatch import enqueue
+import builder
 
 
 def normalize(data):
@@ -37,15 +38,32 @@ def ingest(db, data):
         return store_event(db, normalize(data), int(time.time()))
 
 
-def store_event(db, normalized, now):
+def insert_id(db, table, columns, values):
+    # SQLite normally reuses deleted tail IDs. Keep stale lab links from targeting new cases.
+    placeholders = ','.join('?' for _ in values)
+    if hasattr(db,'reset_identities'):
+        id_sql = 'DEFAULT'
+    else:
+        floor = 'last_event' if table=='events' else 'last_alert'
+        id_sql = f'(SELECT max(coalesce((SELECT max(id) FROM {table}),0),coalesce(max({floor}),0))+1 FROM lab_runs)'
+    return db.execute(f'INSERT INTO {table}(id,{columns}) VALUES({id_sql},{placeholders}) RETURNING id',
+                      values).fetchone()[0]
+
+
+def store_event(db, normalized, now, origin=None, windows=None):
     # Caller owns the transaction. Windows replays use event time.
     sim, kind, ip, account, port = normalized
     sim = int(sim)
-    event = db.execute('INSERT INTO events(ts,simulated,kind,ip,account,port) VALUES(?,?,?,?,?,?) RETURNING id',
-                       (now, sim, kind, ip, account, port)).fetchone()[0]
+    event = insert_id(db,'events','ts,simulated,kind,ip,account,port',(now,sim,kind,ip,account,port))
+    run = origin[-1] if origin else None
+    if origin:
+        db.execute('INSERT INTO origins VALUES(?,?,?,?,?,?,?)',(event,*origin))
+    if windows:
+        db.execute("""INSERT INTO windows_events(event,hostname,record_id,occurred,event_id,logon_type,received)
+                      VALUES(?,?,?,?,?,?,?)""",(event,*windows))
     matches = []
     values = dict(account=account, ip=ip, port=port)
-    for rule in configured(db, sim):
+    for rule in configured(db, sim, run):
         if rule['trigger'] != kind:
             continue
         group = rule['group_by']
@@ -60,6 +78,11 @@ def store_event(db, normalized, now):
         if sequence:
             args.append(ip)
             subject += '|' + ip
+        if run:
+            condition += ' AND id IN (SELECT event FROM origins WHERE run=?)'
+            args.append(run)
+        elif sim:
+            condition += ' AND NOT EXISTS (SELECT 1 FROM origins WHERE event=events.id AND run IS NOT NULL)'
         rows = db.execute(f"""SELECT {projection} FROM events
             WHERE simulated=? AND kind=? AND {group}=? AND ts BETWEEN ? AND ? {condition}
             {grouping} ORDER BY id DESC LIMIT ?""",
@@ -75,10 +98,15 @@ def store_event(db, normalized, now):
         matches.append((dict(name='IOC match', weight=75, seconds=300, technique=None),
                         field + ':' + ioc['value'], 'Local indicator matched ' + field, [event], 0))
 
+    matches.extend(builder.detections(db,sim,event,now,run))
     created = []
     for rule, subject, reason, ids, excess in matches:
         name = rule['name']
+        if run:
+            subject = 'lab|'+run+'|'+subject
         risk = min(100, rule['weight'] + excess * 3 + (10 if len(matches) > 1 else 0))
+        if 'severity' in rule:
+            risk = rule['weight']
         existing = db.execute("""SELECT f.alert FROM findings f JOIN alerts a ON a.id=f.alert
             WHERE f.simulated=? AND f.rule=? AND f.subject=? AND f.last_ts BETWEEN ? AND ?
             AND a.status!='Resolved' ORDER BY f.last_ts DESC LIMIT 1""",
@@ -88,9 +116,8 @@ def store_event(db, normalized, now):
             db.execute("""UPDATE findings SET last_ts=?,hits=hits+1,risk=max(risk,?)
                           WHERE alert=?""", (now, risk, aid))
         else:
-            severity = 'High' if rule['weight'] >= 65 else 'Medium'
-            aid = db.execute("""INSERT INTO alerts(event,rule,severity,reason,updated)
-                VALUES(?,?,?,?,?) RETURNING id""", (event, name, severity, reason, now)).fetchone()[0]
+            severity = rule.get('severity','High' if rule['weight'] >= 65 else 'Medium')
+            aid = insert_id(db,'alerts','event,rule,severity,reason,updated',(event,name,severity,reason,now))
             db.execute("""INSERT INTO findings(alert,simulated,rule,subject,last_ts,risk,technique)
                           VALUES(?,?,?,?,?,?,?)""", (aid, sim, name, subject, now, risk, rule['technique']))
             detected = int(time.time())
@@ -122,6 +149,10 @@ class Rule:
 WINDOWS_KINDS = ('process', 'powershell', 'explicit', 'script_block')
 
 CATALOG = (
+    Rule('Privilege warning', 'privilege', 'ip', None, 2, 70, 'T1548.003',
+         'Repeated sudo authorization warnings from one source'),
+    Rule('Web probe burst', 'web_probe', 'ip', None, 3, 70, 'T1190',
+         'Repeated sensitive web path requests from one source'),
     Rule('Process burst', 'process', 'account', None, 80, 45, None,
          'Process starts by one masked account'),
     Rule('PowerShell script activity', 'script_block', 'account', None, 30, 45, 'T1059.001',
@@ -140,10 +171,10 @@ CATALOG = (
 )
 
 
-def configured(db, sim):
+def configured(db, sim, run=None):
     overrides = {r['rule']: r for r in db.execute('SELECT * FROM rule_settings WHERE simulated=?', (sim,))}
     for rule in CATALOG:
-        if (not sim and rule.trigger == 'port') or (sim and rule.trigger in WINDOWS_KINDS):
+        if (not sim and rule.trigger == 'port') or (sim and not run and rule.trigger in WINDOWS_KINDS):
             continue
         setting = overrides.get(rule.name)
         yield vars(rule) | {

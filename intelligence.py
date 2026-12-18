@@ -96,7 +96,7 @@ class Providers:
     def advice(self, rule_name, multiple):
         # No free-form input, identifiers, counts, timestamps or notes cross this boundary.
         definition = next((r.description for r in CATALOG if r.name == rule_name),
-                          'Match against a local indicator')
+                          'Custom security event correlation' if rule_name.startswith('Custom · ') else 'Match against a local indicator')
         gemini = os.getenv('SX_GEMINI_KEY')
         provider = 'Gemini' if gemini else 'OpenAI'
         key = gemini or os.getenv('SX_OPENAI_KEY')

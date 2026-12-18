@@ -101,10 +101,18 @@ const graph = (() => {
   // Deterministic spring layout. Positions carry no location or direction meaning.
   function place() {
     const all = [...nodes.values()]
-    const size = Math.max(1,Math.sqrt(all.length/29))
-    const narrow = canvas.clientWidth < 530
-    width = (narrow ? 495 : 890)*size
-    height = (narrow ? 570 : 382)*size
+    const aspect = Math.max(.75, Math.min(2.6, canvas.clientWidth / canvas.clientHeight))
+    const area = Math.max(210000, all.length*11800)
+    width = Math.sqrt(area*aspect)
+    height = width/aspect
+    // Keep the controls and the graph count outside the node field.
+    const unit = Math.max(width/canvas.clientWidth, height/canvas.clientHeight)
+    const right = width - Math.max(64, 48*unit+32)
+    const bottom = height - Math.max(50, 31*unit+28)
+    function bound(n) {
+      n.x = Math.max(45, Math.min(right,n.x))
+      n.y = Math.max(38, Math.min(bottom,n.y))
+    }
     canvas.setAttribute('viewBox', '0 0 '+width+' '+height)
     all.forEach((n,i)=>{
       const theta = i*2.4
@@ -115,7 +123,7 @@ const graph = (() => {
     for (let iteration=0;iteration<170;iteration++) {
       for (const n of all) {
         n.dx = (width/2-n.x)*.021
-        n.dy = (height/2-n.y)*.04
+        n.dy = (height/2-n.y)*.065
       }
       function move(a,b,force) {
         const dx=(a.x-b.x)*force, dy=(a.y-b.y)*force
@@ -133,9 +141,32 @@ const graph = (() => {
       }
       const cool = 1-iteration/180
       for (const n of all) {
-        n.x = Math.max(60,Math.min(width-85,n.x+Math.min(20,Math.max(-20,n.dx))*cool))
-        n.y = Math.max(41,Math.min(height-68,n.y+Math.min(20,Math.max(-20,n.dy))*cool))
+        n.x += Math.min(20,Math.max(-20,n.dx))*cool
+        n.y += Math.min(20,Math.max(-20,n.dy))*cool
+        bound(n)
       }
+    }
+    // Springs can push connected nodes against the same boundary.
+    for (let pass=0;pass<32;pass++) {
+      let settled=true
+      for (let i=0;i<all.length;i++) {
+        const a=all[i]
+        for (let j=0;j<i;j++) {
+          const b=all[j]
+          const dx=a.x-b.x, dy=a.y-b.y
+          const distance=Math.hypot(dx,dy)
+          const gap=a.r+b.r+24-distance
+          if (gap<.1) continue
+          settled=false
+          const x=distance ? dx/distance : .707
+          const y=distance ? dy/distance : .707
+          a.x+=x*gap/2; a.y+=y*gap/2
+          b.x-=x*gap/2; b.y-=y*gap/2
+          bound(a)
+          bound(b)
+        }
+      }
+      if (settled) break
     }
   }
   function transform() {
@@ -168,7 +199,13 @@ const graph = (() => {
     }
     // Reserve icon space first, then place the selected label before others.
     const ordered = [...nodes.values()].sort((a,b)=>Number(b.id===focus)-Number(a.id===focus))
-    const boxes = ordered.map(n=>[n.x-n.r,n.y-n.r,n.x+n.r,n.y+n.r])
+    const boxes = ordered.map(n=>{
+      const r=n.r+(n.id===focus ? 10 : 5)
+      return [n.x-r,n.y-r,n.x+r,n.y+r]
+    })
+    const unit=Math.max(width/canvas.clientWidth,height/canvas.clientHeight)
+    boxes.push([width-48*unit,height-116*unit,width,height],
+      [0,height-30*unit,165*unit,height])
     for (const n of ordered) {
       const label = n.kind==='Incident' ? '#'+n.value+' '+n.record.rule : n.kind==='Event' ? '#'+n.value+' '+n.record.kind : n.value
       const chosen = n.id===focus
@@ -186,26 +223,41 @@ const graph = (() => {
         const glyph=symbol(n.kind,n.r)
         glyph.setAttribute('x',-n.r/2)
         glyph.setAttribute('y',-n.r/2)
-        const text=svg('text',{y:n.r+18,'text-anchor':'middle'})
-        text.textContent=n.record?'#'+n.value+' '+short(n.record.rule):short(n.value)
         g.append(glyph)
-        const half = text.textContent.length*3.9
-        for (const dy of [n.r+18,-n.r-9]) {
-          const left=n.x-half, right=n.x+half, top=n.y+dy-13, bottom=top+18
-          if (left<0 || right>width || top<0 || bottom>height ||
-              boxes.some(([l,t,r,b])=>left<r && right>l && top<b && bottom>t)) continue
-          boxes.push([left,top,right,bottom])
-          text.setAttribute('y',dy)
-          g.append(text)
-          break
+      }
+      layer.append(g)
+      if (n.r>6 || chosen) {
+        const text=svg('text',{'text-anchor':'middle','font-size':Math.max(12,10.5*unit)})
+        g.append(text)
+        const compact=n.record ? '#'+n.value : short(n.value)
+        const full=n.kind==='Incident' ? '#'+n.value+' '+short(n.record.rule) : compact
+        // Measure actual glyphs, including bold selection, instead of estimating by length.
+        let placed=false
+        for (const caption of new Set([full,compact])) {
+          text.textContent=caption
+          const size=text.getBBox()
+          const w=size.width/2+4, h=size.height/2+3
+          const r=n.r+(chosen ? 12 : 7)
+          for (const [dx,dy] of [[0,r+h],[0,-r-h],[r+w,0],[-r-w,0]]) {
+            const cx=Math.max(w+3,Math.min(width-w-3,n.x+dx)), cy=n.y+dy
+            const left=cx-w, right=cx+w, top=cy-h, bottom=cy+h
+            if (top<2 || bottom>height-2 ||
+                boxes.some(([l,t,r,b])=>left<r && right>l && top<b && bottom>t)) continue
+            boxes.push([left,top,right,bottom])
+            text.setAttribute('x',cx-n.x)
+            text.setAttribute('y',dy-size.y-size.height/2)
+            placed=true
+            break
+          }
+          if (placed) break
         }
+        if (!placed) text.remove()
       }
       g.onclick=()=>choose(n.id)
       g.onkeydown=e=>{
         if (['Enter',' '].includes(e.key)) { e.preventDefault(); choose(n.id); n.el.focus() }
       }
       n.el=g
-      layer.append(g)
     }
     transform()
   }
@@ -323,11 +375,11 @@ const graph = (() => {
     transform()
   }
   canvas.onlostpointercapture=()=>{drag=null}
-  let narrow
+  let dimensions
   new ResizeObserver(()=>{
     if (!canvas.clientWidth || !data) return
-    const small=canvas.clientWidth<530
-    if (small!==narrow) { narrow=small; fit(); layer=null; draw() }
+    const size=canvas.clientWidth+'x'+canvas.clientHeight
+    if (size!==dimensions) { dimensions=size; fit(); layer=null; draw() }
   }).observe(canvas)
   return {refresh,reset}
 })()

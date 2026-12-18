@@ -38,6 +38,7 @@ async function inspect(alert) {
   const started = revision
   const item = await api('incidents/' + alert.id)
   if (started !== revision || String(item.simulated) !== $('source').value) return
+  if (selected !== item.id) $('caseSteps').parentElement.scrollTop = 0
   selected = item.id
   $('exports').hidden = $('report').hidden = role !== 'analyst'
   $('priority').value = item.priority

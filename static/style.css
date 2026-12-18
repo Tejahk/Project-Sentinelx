@@ -205,7 +205,7 @@ button.primary,#desk button.primary,#desk .assistant button:first-of-type{backgr
 #analysis,.charts{display:grid;gap:14px}
 #analysis{grid-template-columns:minmax(0,1fr) minmax(300px,27%);--canvas:clamp(345px,39vh,490px)}
 #analysis.expanded{grid-template-columns:1fr;--canvas:64vh}
-#analysis.expanded #inspector{max-height:none}
+#analysis.expanded #inspector{contain:none}
 #analysis.expanded #focusContent{max-height:none}
 #desk #graphCard{padding:0;overflow:hidden}
 #graphCard>.bar{padding:11px 16px}
@@ -216,7 +216,7 @@ button.primary,#desk button.primary,#desk .assistant button:first-of-type{backgr
 #network:active{cursor:grabbing}
 .vertex{cursor:pointer;outline:none}
 .vertex:hover circle:last-of-type,.vertex:focus-visible circle:last-of-type{stroke:white;stroke-width:2.5}
-.vertex text{font:500 12px "Segoe UI",system-ui,sans-serif;paint-order:stroke;stroke:#081113;stroke-width:4px;stroke-linejoin:round;fill:#d4e4e3}
+.vertex text{font-weight:500;font-family:"Segoe UI",system-ui,sans-serif;paint-order:stroke;stroke:#081113;stroke-width:4px;stroke-linejoin:round;fill:#d4e4e3}
 .vertex[aria-pressed=true] text{fill:currentColor;font-weight:700}
 #camera{position:absolute;bottom:12px;right:12px;display:grid;gap:3px}
 #desk #camera button,#desk #expandGraph{font-size:19px;line-height:1;width:30px;height:30px;padding:0;background:#111e20}
@@ -224,10 +224,10 @@ button.primary,#desk button.primary,#desk .assistant button:first-of-type{backgr
 #graphEmpty{position:absolute;inset:40% 0 auto;pointer-events:none}
 #legend{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 16px;font-size:11px}
 #legend span{display:flex;align-items:center;gap:5px;color:#b5c5c6}
-#inspector{display:flex;flex-direction:column;max-height:calc(var(--canvas) + 99px)}
+#inspector{display:flex;flex-direction:column;contain:size;min-height:0}
 #focusKind,#desk h4{letter-spacing:1.2px;font-size:10px;font-weight:600;text-transform:uppercase}
 #focusKind{color:var(--mint)}
-#focusContent{overflow:auto;scrollbar-width:thin;scrollbar-color:#354e4c transparent;margin-top:14px}
+#focusContent{min-height:0;overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:5px;scrollbar-color:#354e4c transparent;margin-top:14px}
 #focusContent .chips span{border:1px solid #304044;padding:2px 7px;border-radius:5px;font-size:11px}
 #focusContent .chips .High{background:#3a1e24;border-color:#563238}
 #focusContent .chips .Medium{background:#342817;border-color:#4b3a20}
@@ -252,7 +252,11 @@ button.primary,#desk button.primary,#desk .assistant button:first-of-type{backgr
 #timing{gap:5px 9px;font-size:12px}
 #timing small{font-size:10px}
 #desk .forensic{grid-template-columns:minmax(240px,.85fr) minmax(340px,1.4fr) minmax(305px,1fr);align-items:start}
-#desk .forensic section{max-height:calc(100vh - 160px);overflow:auto;scrollbar-width:thin}
+#desk .forensic section{max-height:max(350px,calc(100dvh - 160px));overflow:auto;scrollbar-width:thin}
+#notes,#alerts{max-height:none;overflow:visible}
+#desk .forensic section:first-child{display:flex;flex-direction:column;overflow:hidden}
+#alerts{overflow:auto;min-height:0;scrollbar-width:thin}
+#desk .forensic .bar{flex-wrap:wrap}
 #desk #exports{margin:0}
 #desk .row{border:1px solid var(--line);margin-bottom:8px;border-radius:8px;align-items:flex-start}
 #desk .row span{min-width:135px}
@@ -279,8 +283,10 @@ body:not(.signed){background:radial-gradient(ellipse at 50% 15%,#10312d80,transp
 }
 @media(max-width:980px){
  #analysis,#desk .forensic,.charts{grid-template-columns:minmax(0,1fr)}
- #analysis #inspector,#desk .forensic section{max-height:none}
- #focusContent{max-height:550px}
+ #analysis #inspector{contain:none}
+ #desk .forensic section{max-height:none}
+ #alerts{max-height:38dvh}
+ #focusContent{max-height:65dvh}
  #clock{display:none}
 }
 @media(max-width:760px){
@@ -292,7 +298,7 @@ body:not(.signed){background:radial-gradient(ellipse at 50% 15%,#10312d80,transp
  #desk #toolbar{gap:7px}
  #desk #toolbar h1{font-size:20px}
  #desk #toolbar :is(select,button){padding:7px;font-size:11px}
- #analysis{--canvas:385px}
+ #analysis{--canvas:clamp(355px,48dvh,470px)}
  #graphSize{display:none}
  #desk .metric{padding:10px}
  #desk .metric strong{font-size:23px}

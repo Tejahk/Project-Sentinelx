@@ -255,3 +255,41 @@ class Operations(unittest.TestCase):
         self.assertEqual([a['actor'] for a in case['actions']],['lead · admin','alex · analyst'])
         self.assertIn('Executed',case['actions'][0]['action'])
         self.assertEqual((case['priority'],len(case['notes'])),('P1',1))
+
+    def test_admin_webhook_test(self):
+        def send(headers, body=None, sim=1):
+            return self.client.post(f'/api/notifications/test?simulated={sim}', headers=headers, json=body or {})
+
+        self.assertEqual(send({}).status_code,401)
+        for headers in (self.viewer,self.analyst,{'Authorization':'Bearer '+os.environ['SX_COLLECTOR']}):
+            self.assertEqual(send(headers).status_code,403)
+        self.assertEqual(send(self.admin).status_code,503)
+        secret = secrets.token_hex(32)
+        with patch.dict(os.environ,SX_WEBHOOK_URL='https://example.invalid/'+secret), \
+                patch('dispatch.http.client.HTTPSConnection') as tls:
+            conn = tls.return_value
+            conn.getresponse.return_value.status = 200
+            self.assertEqual(send(self.admin,{'text':'override'}).status_code,400)
+            response = send(self.admin)
+            self.assertEqual(response.json,{'accepted':True})
+            message = json.loads(conn.request.call_args.args[2])
+            self.assertTrue(message['text'].startswith('TEST'))
+            self.assertEqual(send(self.admin,sim=0).status_code,429)
+            self.assertEqual(conn.request.call_count,1)
+            audit = self.client.get('/api/activity?simulated=1',headers=self.admin).json['entries']
+            self.assertEqual((audit[0]['actor'],audit[0]['action'],audit[0]['alert']),
+                             ('lead · admin','TEST notification accepted',None))
+            self.assertFalse(secret in str([message,response.json,audit]))
+            for sim in (0,1):
+                data = self.client.get(f'/api/dashboard?simulated={sim}',headers=self.admin).json
+                self.assertEqual((data['total'],data['alerts']),(0,[]))
+
+    def test_webhook_error_is_private(self):
+        secret = secrets.token_hex(32)
+        with patch.dict(os.environ,SX_WEBHOOK_URL='https://example.invalid/'+secret), \
+                patch('dispatch.http.client.HTTPSConnection',side_effect=TimeoutError(secret)):
+            result = self.client.post('/api/notifications/test?simulated=0',headers=self.admin,json={})
+            self.assertEqual(result.json,{'accepted':False})
+            audit = self.client.get('/api/activity?simulated=0',headers=self.admin).json
+            self.assertEqual(audit['entries'][0]['action'],'TEST notification failed')
+            self.assertFalse(secret in str(audit))

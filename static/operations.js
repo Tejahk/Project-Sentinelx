@@ -72,6 +72,8 @@ async function services(accounts, started) {
   table('deliveries',['Channel','Status','Count'],state.deliveries.map(d=>[d.channel,d.state,d.total]),
     $('source').value==='1'?'Select Live events to view delivery history.':'No deliveries recorded.')
   $('administration').hidden = !admin
+  $('testNotification').disabled = !state.channels.includes('Webhook')
+  if ($('testNotification').disabled) $('testResult').textContent = 'Webhook not configured.'
   if (admin) table('accounts',['Account','Role','Sessions'],Object.entries(accounts).map(([username,level])=>
     [username,level,button('Revoke sessions',async () => {
       if (!confirm('Sign out all sessions for '+username+'?')) return
@@ -80,3 +82,14 @@ async function services(accounts, started) {
       if ($('username').value.trim()===username) location.reload()
     })]))
 }
+
+$('testNotification').onclick = action(async () => {
+  const status = $('testResult')
+  status.textContent = 'Sending TEST…'
+  try {
+    const result = await api(scoped('notifications/test'),'POST',{})
+    status.textContent = result.accepted ? 'Webhook accepted the TEST message.' : 'TEST delivery failed. Check webhook settings.'
+  } catch (error) {
+    status.textContent = error.message
+  }
+})

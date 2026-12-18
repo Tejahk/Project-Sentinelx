@@ -23,24 +23,36 @@ def enqueue(db, aid):
                    (aid, channel))
 
 
+def webhook(text):
+    url = urlsplit(os.environ['SX_WEBHOOK_URL'])
+    if url.scheme != 'https' or not url.hostname or url.username or url.fragment:
+        raise ValueError
+    conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=5)
+    try:
+        path = (url.path or '/') + ('?' + url.query if url.query else '')
+        headers = {'Content-Type':'application/json'}
+        if os.getenv('SX_WEBHOOK_TOKEN'):
+            headers['Authorization'] = 'Bearer ' + os.environ['SX_WEBHOOK_TOKEN']
+        conn.request('POST', path, json.dumps({'text':text}), headers)
+        if not 200 <= conn.getresponse().status < 300:
+            raise ValueError
+    finally:
+        conn.close()
+
+
+def test_webhook():
+    try:
+        webhook('TEST · Sentinel X notification check. No incident or action required.')
+        return True
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
+        return False
+
+
 def send(channel, aid):
     # No rule, endpoint identifiers, analyst text or telemetry leave the server.
     text = f'Sentinel X · Live high-severity incident #{aid}. Review in the SOC console.'
     if channel == 'Webhook':
-        url = urlsplit(os.environ['SX_WEBHOOK_URL'])
-        if url.scheme != 'https' or not url.hostname or url.username or url.fragment:
-            raise ValueError
-        conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=5)
-        try:
-            path = (url.path or '/') + ('?' + url.query if url.query else '')
-            headers = {'Content-Type':'application/json'}
-            if os.getenv('SX_WEBHOOK_TOKEN'):
-                headers['Authorization'] = 'Bearer ' + os.environ['SX_WEBHOOK_TOKEN']
-            conn.request('POST', path, json.dumps({'text':text}), headers)
-            if not 200 <= conn.getresponse().status < 300:
-                raise ValueError
-        finally:
-            conn.close()
+        webhook(text)
     elif channel == 'Email':
         msg = EmailMessage()
         msg['Subject'] = text

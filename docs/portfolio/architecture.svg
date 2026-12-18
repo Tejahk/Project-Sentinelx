@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 546" width="1120" height="546" role="img" aria-labelledby="title desc">
+  <title id="title">Sentinel X data flow</title>
+  <desc id="desc">Windows and file collectors send masked data over HTTPS. The simulation lab supplies a separate stream. Flask authenticates requests and correlates events in PostgreSQL or SQLite. Analysts inspect evidence in ThreatGraph and use optional Copilot and approval-based SOAR. Only live high-severity incidents qualify for external delivery.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path fill="#48d8c0" d="M0 0L6 3 0 6Z"/></marker>
+    <style>
+      text {font-family:Arial,Helvetica,sans-serif;fill:#f1f8fa;font-size:20px;font-weight:600}
+      .section {font-size:14px;letter-spacing:2px;fill:#63e1cc}
+      .detail {font-size:16px;font-weight:400;fill:#c1d2da}
+      .card {fill:#10232c;stroke:#37505b}
+      .link {fill:none;stroke:#48d8c0;stroke-width:2;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1120" height="546" rx="16" fill="#081318"/>
+  <text class="section" x="30" y="40">01   INPUTS</text>
+  <text class="section" x="406" y="40">02   SERVER  /  GUNICORN</text>
+  <text class="section" x="796" y="40">03   CASE WORKFLOWS</text>
+  <g class="card">
+    <rect x="28" y="64" width="292" height="113" rx="10"/>
+    <rect x="28" y="203" width="292" height="113" rx="10"/>
+    <rect x="28" y="374" width="292" height="113" rx="10" stroke-dasharray="6 5"/>
+    <rect x="404" y="64" width="302" height="113" rx="10"/>
+    <rect x="404" y="219" width="302" height="113" rx="10" style="fill:#0a3736;stroke:#39c2ad"/>
+    <rect x="404" y="374" width="302" height="113" rx="10"/>
+    <rect x="794" y="64" width="298" height="91" rx="10"/>
+    <rect x="794" y="175" width="298" height="91" rx="10"/>
+    <rect x="794" y="286" width="298" height="91" rx="10"/>
+    <rect x="794" y="397" width="298" height="90" rx="10"/>
+  </g>
+  <g class="link">
+    <path d="M320 120H404"/>
+    <path d="M320 258H362V144H404"/>
+    <path d="M320 430H383V166H404" stroke-dasharray="5 5"/>
+    <path d="M555 177V219"/>
+    <path d="M555 332V374"/>
+    <path d="M706 430H751V109H794"/>
+    <path d="M751 220H794"/>
+    <path d="M751 331H794"/>
+    <path d="M751 442H794"/>
+  </g>
+  <text x="48" y="99">Windows collector</text>
+  <text class="detail" x="48" y="128">Event Logs · device HMAC</text>
+  <text class="detail" x="48" y="152">HTTPS · /api/telemetry</text>
+  <text x="48" y="238">File collector</text>
+  <text class="detail" x="48" y="267">Linux · syslog · web · JSON</text>
+  <text class="detail" x="48" y="291">HTTPS · /api/ingest</text>
+  <text x="48" y="409">Simulation lab</text>
+  <text class="detail" x="48" y="438">Isolated run ID · /api/lab</text>
+  <text class="detail" x="48" y="462">Synthetic records only</text>
+  <text x="424" y="99">Flask REST API</text>
+  <text class="detail" x="424" y="128">Auth · RBAC · rate limits</text>
+  <text class="detail" x="424" y="152">Validation · replay checks</text>
+  <text x="424" y="254">Detection engine</text>
+  <text class="detail" x="424" y="283">Rules · indicators · time windows</text>
+  <text class="detail" x="424" y="307">Risk · ATT&amp;CK · alert grouping</text>
+  <text x="424" y="409">PostgreSQL or SQLite</text>
+  <text class="detail" x="424" y="438">Events → evidence ↔ alerts</text>
+  <text class="detail" x="424" y="462">Case history · approvals · audit</text>
+  <text x="814" y="102">ThreatGraph and hunting</text>
+  <text class="detail" x="814" y="131">Observed links · case reports</text>
+  <text x="814" y="213">AI Copilot</text>
+  <text class="detail" x="814" y="242">Local · optional Gemini / OpenAI</text>
+  <text x="814" y="324">SOAR</text>
+  <text class="detail" x="814" y="353">Preview → approval → case update</text>
+  <text x="814" y="435">Live High alerts only</text>
+  <text class="detail" x="814" y="464">Slack webhook · SMTP email</text>
+  <text class="detail" x="28" y="524">Solid inputs are live. Dashed input is simulated. Case workflows access stored evidence through the application.</text>
+</svg>

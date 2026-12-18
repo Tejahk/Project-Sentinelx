@@ -103,7 +103,7 @@ def create_app():
             g.role = next((role for role, key in keys.items()
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             access.identify(header)
-            if request.endpoint in ('revoke', 'rotate_device') or ('username' in g and (
+            if request.endpoint in ('revoke', 'rotate_device', 'test_notification') or ('username' in g and (
                     request.endpoint == 'register' or (request.endpoint == 'update_settings'
                     and request.view_args['section'] == 'rules'))):
                 if g.role != 'admin':
@@ -211,6 +211,21 @@ def create_app():
                     collectors=list(map(dict, collectors)) if sim == 0 else [],
                     role=g.role, events=list(map(dict, events)), alerts=cases,
                     total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
+
+    @app.post('/api/notifications/test')
+    def test_notification():
+        sim = hunting.source()
+        if payload():
+            abort(400)
+        if 'Webhook' not in dispatch.channels():
+            abort(503)
+        access.limit('webhook-test', 1)
+        with db() as conn:
+            workspace.audit(conn, sim, 'TEST notification requested')
+        accepted = dispatch.test_webhook()
+        with db() as conn:
+            workspace.audit(conn, sim, 'TEST notification ' + ('accepted' if accepted else 'failed'))
+        return {'accepted': accepted}
 
     @app.get('/api/health')
     def health():

@@ -83,3 +83,7 @@
 ### Neon startup diagnostics
 - postgres.py and app.py expose fixed connection error codes, preserve remote TLS hostname verification and allow one early startup retry for timeout or compute startup. README.md documents Render diagnostics. test_postgres.py checks sanitized exceptions, timeout settings, retries and TLS.
 - 55 unit tests and 42 local PostgreSQL workflow tests passed. Flask startup with simulated DNS failure showed only PG_DNS for the connection failure. No live Neon check, merge or deployment. Production cause awaits the sanitized code.
+
+### Slack notification test
+- app.py, dispatch.py and static/index.html + static/operations.js add a named-admin-only System health button. The existing webhook receives a fixed TEST message. One attempt per minute per worker across streams. Requests and outcomes appear in the selected stream's audit without incident records.
+- test_operations.py covers permissions, rate limits, redaction and incident isolation. All 57 tests, JS syntax and Chromium workflows passed with mocked delivery. No live Slack message or deployment.

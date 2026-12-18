@@ -31,7 +31,9 @@
 <div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
 <section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div><h2>System services</h2><small>Global configuration and last provider result on this worker</small><div id="services"></div>
 <h2>Notification delivery · Live</h2><div id="deliveries"></div>
-<div id="administration" hidden><h2>Account access</h2><div id="accounts"></div></div></section>
+<div id="administration" hidden>
+<div class="controls"><button type="button" id="testNotification" disabled>Send test notification</button>
+<small role="status" id="testResult"></small></div><h2>Account access</h2><div id="accounts"></div></div></section>
 <div id="overview">
 <details id="notices" hidden><summary id="noticeTitle" aria-live="polite"></summary><div id="noticeList"></div></details>
 <div id="metrics"></div><section class="performance"><div class="bar"><h2>Alert arrivals</h2><small>24 hourly intervals · tracked incidents</small></div><div id="arrivals"></div><div id="timing" class="chips"></div></section>

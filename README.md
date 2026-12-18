@@ -2,7 +2,7 @@
 
 **Five failed sign-ins. Three alerts. One investigation.** Sentinel X is a Python mini-SIEM for Windows, Linux and web logs. Analysts can trace overlapping alerts to the same events, approve a response and export an auditable report.
 
-[**Run the five-minute demo**](docs/demo.md) · [**Read the investigation PDF**](docs/reports/investigation.pdf) · [Architecture and APIs](docs/engineering.md) · [Operator guide](docs/operations.md) · [Case study](docs/case-study.md)
+[**Browser demo guide**](docs/pages.md) · [Five-minute walkthrough](docs/demo.md) · [**Read the investigation PDF**](docs/reports/investigation.pdf) · [Architecture and APIs](docs/engineering.md) · [Operator guide](docs/operations.md) · [Case study](docs/case-study.md)
 
 [![Sentinel X command center with a simulated brute force investigation scoped to five events and three related alerts](docs/portfolio/graph.png)](docs/portfolio/graph.png)
 

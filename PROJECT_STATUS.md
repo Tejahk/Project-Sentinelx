@@ -115,3 +115,9 @@
 - static/graph.js, hunting.js, index.html, phase8.js, style.css and workspace.js bound graph layout to 24 incident nodes with full event links, show HTTP evidence, synchronize JSON drafts, improve mobile source rows and label lab controls. README.md and six docs/phase8 screenshots updated.
 - test_phase8.py and browser_phase8.py add migration, maximum rule/batch, duplicate, notification, dense graph and encrypted recovery checks. Final runs passed 75 tests on SQLite and 75 in PostgreSQL mode (file-specific checks stay SQLite), JS syntax, desktop/mobile Chromium and local TLS collector, isolation, SOAR, RBAC and recovery regressions. Mocked webhook and provider checks only. Notification test joins its worker before removing the temporary database.
 - Pending production verification of Render/Neon, provider credentials and physical Windows telemetry after approval. No deployment, merge or configuration changes.
+
+## SOC investigation PDF
+- Updated app.py, reports.py and incident_pdf.py for branded A4 reports, severity and risk, MITRE mapping, SLA timeline, structured evidence, findings, notes and audit history. Export IDs correlate to activity records. Existing role checks, CSV, JSON and database schema are unchanged.
+- response.py binds successful Copilot advice to the incident, stream and evidence digest. Advice is unverified, optional and worker-local for up to 15 minutes. No external request during export. Use CSV for text outside the PDF character set.
+- test_reports.py covers access, privacy, pagination, literal markup, export IDs and advice isolation. All 78 tests passed on SQLite and again with local PostgreSQL. Provider responses mocked. No production access.
+- README.md and docs/reports include simulated samples and font license. Rendered and checked the three-event open case (one page) and 86-event resolved case (four pages). Pending PR review. No deployment changes required.

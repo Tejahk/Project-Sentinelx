@@ -1,5 +1,5 @@
 """Source-scoped incident assistance and explicitly approved local actions."""
-from collections import Counter
+from collections import Counter, OrderedDict
 import hashlib
 import json
 import secrets
@@ -36,7 +36,7 @@ def number(value):
 
 
 def incident(conn, sim, aid):
-    row = conn.execute("""SELECT a.*,e.kind,COALESCE(p.priority,
+    row = conn.execute("""SELECT a.*,e.kind,e.simulated,COALESCE(p.priority,
             CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority,
             f.risk,f.hits,f.technique FROM alerts a JOIN events e ON e.id=a.event
             LEFT JOIN case_priority p ON p.alert=a.id LEFT JOIN findings f ON f.alert=a.id
@@ -46,8 +46,9 @@ def incident(conn, sim, aid):
     return dict(row)
 
 
-def summarize(conn, case):
-    events = hunting.timeline(conn, case['id'])
+def summarize(conn, case, events=None):
+    if events is None:
+        events = hunting.timeline(conn, case['id'])
     counts = Counter(e['kind'] for e in events)
     hosts = {e['hostname'] for e in events if e['hostname']}
     sources = len({e['ip'] for e in events})
@@ -122,6 +123,26 @@ def install(app, db, payload):
     bp = Blueprint('response', __name__, url_prefix='/api')
     providers = app.extensions['providers'] = Providers()
 
+    # Only explicitly requested, successful guidance can appear in an export.
+    # Bind it to the case and exact evidence, without retaining the event data.
+    briefings = OrderedDict()
+
+    def signature(case, events):
+        digest = hashlib.sha256()
+        for event in events:
+            digest.update(json.dumps(event, sort_keys=True).encode())
+        return case['simulated'], case['id'], case['rule'], digest.digest()
+
+    def report_guidance(case):
+        key = signature(case, case['evidence'])
+        with providers.lock:
+            result = briefings.get(key)
+            if result and 0 <= time.time() - result['checked'] < 900:
+                return result
+            briefings.pop(key, None)
+
+    app.extensions['report_guidance'] = report_guidance
+
     @bp.post('/copilot')
     def analyze():
         sim, data = hunting.source(), payload()
@@ -131,10 +152,18 @@ def install(app, db, payload):
         with conn:
             conn.execute('BEGIN')
             case = incident(conn, sim, data['alert'])
-            analysis = summarize(conn, case)
+            events = hunting.timeline(conn, case['id'])
+            analysis = summarize(conn, case, events)
         guidance = providers.advice(case['rule'], analysis['sources'] > 1) if data['ai'] else {'status':'Disabled'}
         with conn:
             audit(conn, sim, 'Incident analysis · ' + guidance['status'], case['id'])
+        if guidance['status'] == 'Available':
+            key = signature(case, events)
+            with providers.lock:
+                briefings[key] = guidance
+                briefings.move_to_end(key)
+                if len(briefings) > 128:
+                    briefings.popitem(last=False)
         return dict(**analysis, rule=case['rule'], reason=case['reason'], risk=case['risk'],
                     technique=case['technique'], guidance=guidance)
 

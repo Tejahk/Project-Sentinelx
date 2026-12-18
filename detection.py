@@ -50,7 +50,8 @@ def insert_id(db, table, columns, values):
                       values).fetchone()[0]
 
 
-def store_event(db, normalized, now, origin=None, windows=None):
+def match_event(db, normalized, now, origin=None, windows=None):
+    """Insert evidence and collect matches without creating cases or notifications."""
     # Caller owns the transaction. Windows replays use event time.
     sim, kind, ip, account, port = normalized
     sim = int(sim)
@@ -99,6 +100,13 @@ def store_event(db, normalized, now, origin=None, windows=None):
                         field + ':' + ioc['value'], 'Local indicator matched ' + field, [event], 0))
 
     matches.extend(builder.detections(db,sim,event,now,run))
+    return event, matches
+
+
+def store_event(db, normalized, now, origin=None, windows=None):
+    event, matches = match_event(db, normalized, now, origin, windows)
+    sim = int(normalized[0])
+    run = origin[-1] if origin else None
     created = []
     for rule, subject, reason, ids, excess in matches:
         name = rule['name']

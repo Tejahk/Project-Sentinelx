@@ -155,6 +155,7 @@ async function navigate(target) {
   }
   $('demo').hidden = true
   if (view==='builder') return loadBuilder()
+  if (view==='quality') return loadQuality()
   if (view==='lab') return loadLab()
   if (view==='feeds') return loadFeeds()
   if (['overview','incidents','endpoints'].includes(view)) return refresh()
@@ -176,7 +177,7 @@ $('refresh').onclick = action(() => navigate(view))
 $('source').onchange = action(async () => {
   $('clock').textContent = ''
   clearRun()
-  for (const id of ['feeds','builder','lab']) $(id).replaceChildren()
+  for (const id of ['feeds','builder','lab','quality']) $(id).replaceChildren()
   graph.reset()
   resetResponse()
   selected = null

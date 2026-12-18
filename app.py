@@ -15,6 +15,7 @@ import builder
 import lab
 import dispatch
 import reports
+import quality
 import telemetry
 import hunting
 import recovery
@@ -115,7 +116,7 @@ def create_app():
                 if g.role != 'admin' and not (request.endpoint=='save_rule' and g.role=='analyst' and 'username' not in g):
                     abort(403)
                 return
-            if request.endpoint in ('preview_rule','start_run'):
+            if request.endpoint in ('preview_rule','start_run','evaluate_quality','quality_report'):
                 if g.role not in ('analyst','admin'):
                     abort(403)
                 access.limit(request.endpoint,20)
@@ -227,6 +228,27 @@ def create_app():
         if hunting.source()!=1:
             abort(400)
         return db()
+
+    @app.get('/api/quality')
+    def quality_catalog():
+        return quality.catalog(simulation())
+
+    @app.post('/api/quality')
+    def evaluate_quality():
+        return quality.run(simulation(), payload()), 201
+
+    @app.get('/api/quality/<int:eid>')
+    def quality_detail(eid):
+        return quality.read(simulation(), eid)
+
+    @app.post('/api/quality/<int:eid>/report')
+    def quality_report(eid):
+        conn = simulation()
+        fmt = request.args.get('format')
+        result = quality.export(quality.read(conn,eid),fmt)
+        with conn:
+            workspace.audit(conn,1,f'Quality evaluation #{eid} exported · {fmt}')
+        return result
 
     @app.get('/api/lab')
     def scenarios():

@@ -110,3 +110,8 @@ CREATE TABLE IF NOT EXISTS revisions(
  PRIMARY KEY(simulated,name,version)
 );
 CREATE INDEX IF NOT EXISTS stream_time ON events(simulated,ts,id);
+
+CREATE TABLE IF NOT EXISTS evaluations(
+ id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL,
+ title TEXT NOT NULL, result TEXT NOT NULL
+);

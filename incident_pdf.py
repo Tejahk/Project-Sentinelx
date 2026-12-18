@@ -56,7 +56,7 @@ def para(value, size=9.5, color=INK, bold=False):
     return Paragraph(escape(text), style)
 
 
-def stationery(pdf, doc, stream, case_id, report_id, generated):
+def stationery(pdf, doc, stream, case_id, report_id, generated, label="Incident"):
     pdf.saveState()
     pdf.setFillColor(HexColor(TEAL))
     pdf.rect(0, HEIGHT-5, WIDTH, 5, fill=1, stroke=0)
@@ -75,7 +75,7 @@ def stationery(pdf, doc, stream, case_id, report_id, generated):
     pdf.setFillColor(HexColor(MUTED))
     pdf.setFont('SXRegular', 9)
     pdf.drawString(LEFT+128, top+1, 'Security operations')
-    pdf.drawRightString(WIDTH-LEFT-94, top+1, f'Incident #{case_id}')
+    pdf.drawRightString(WIDTH-LEFT-94, top+1, f'{label} #{case_id}')
     sim = stream == 'SIMULATED'
     pdf.setFillColor(HexColor('#FFF2D9' if sim else '#DDF5F0'))
     pdf.roundRect(WIDTH-LEFT-82, top-5, 82, 21, 5, fill=1, stroke=0)

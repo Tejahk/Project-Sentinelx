@@ -16,7 +16,8 @@ LEGACY = ('events', 'alerts', 'notes', 'collectors', 'windows_events',
 PHASE3 = LEGACY + ('case_priority', 'case_links', 'activity')
 PHASE4 = PHASE3 + ('playbook_runs', 'notifications')
 PHASE5 = PHASE4 + ("incident_clock", "deliveries")
-TABLES = PHASE5 + ("lab_runs", "origins", "feeds", "revisions")
+PHASE8 = PHASE5 + ("lab_runs", "origins", "feeds", "revisions")
+TABLES = PHASE8 + ("evaluations",)
 LIMIT = 16 * 1024 * 1024
 PREFIX = b'SentinelX-SQLite-v1\0'
 
@@ -78,8 +79,8 @@ def restore(conn, path, expected, key, data, guard):
         # Legacy signed snapshots predate the Phase 8 event-time index.
         layout = schema(source)
         tables, target = TABLES, expected
-        for version in (LEGACY, PHASE3, PHASE4, PHASE5):
-            previous = [r for r in expected if r[2] in version and r[1]!='stream_time']
+        for version in (LEGACY, PHASE3, PHASE4, PHASE5, PHASE8):
+            previous = [r for r in expected if r[2] in version and (version == PHASE8 or r[1]!='stream_time')]
             if layout == previous:
                 tables, target = version, previous
                 break

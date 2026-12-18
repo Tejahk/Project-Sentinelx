@@ -150,6 +150,33 @@ def exercise(page, password, mobile):
         assert '32 incidents' in page.inner_text('#graphLimit')
         page.locator('#network [data-kind=Event]').last.press('Enter')
         assert page.locator('#focusContent details button').count()==2
+    tab('quality')
+    click('#quality .primary')
+    assert page.locator('#predictions tbody tr').count()==28
+    click('#quality input[type=checkbox]')
+    assert page.locator('#predictions tbody tr').count()==6
+    tab('builder')
+    candidate='Quality mobile' if mobile else 'Quality desktop'
+    page.get_by_label('Rule name').fill(candidate)
+    page.get_by_label('Threshold').fill('5')
+    click('#builder .primary')
+    page.get_by_label('Threshold').fill('6')
+    click('#builder .primary')
+    tab('quality')
+    page.get_by_role('combobox', name='Rule set',exact=True).select_option(label='Custom · '+candidate)
+    click('#quality .primary')
+    assert 'Regression warning' in page.inner_text('#qualityResult')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    for fmt in ('PDF','CSV'):
+        with page.expect_download() as download:
+            click('#quality button:has-text("Export '+fmt+'")')
+        assert download.value.path().stat().st_size>100
+    page.locator('#quality .chips select').select_option(index=1)
+    wait()
+    assert page.locator('#predictions tbody tr').count()==28
+    page.select_option('#source','0')
+    wait()
+    assert 'Synthetic evaluations only' in page.inner_text('#quality')
     print('Mobile passed' if mobile else 'Desktop passed')
 
 

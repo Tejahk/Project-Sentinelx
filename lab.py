@@ -36,6 +36,19 @@ def catalog(conn):
     return dict(scenarios=scenarios,runs=runs)
 
 
+def records(scenario, run, now):
+    name,_,_,_,kind,count = scenario
+    for index in range(count):
+        # Give each training run its own identifiers in the IPv6 documentation range.
+        network = ':'.join(run[i:i+4] for i in range(0,20,4))
+        ip = f"2001:db8:{network}:{index+1 if kind=='success' else 1}"
+        user = 'training-'+run[:8]+('-'+str(index) if name=='Password spraying' else '')
+        port = 8000+index if kind=='port' else None
+        account = None if port or kind=='web_probe' else user
+        origin = ('lab','lab-'+run[:8],run+'-'+str(index),now,403 if kind=='web_probe' else None,run)
+        yield (True,kind,ip,account,port),origin
+
+
 def start(conn,data):
     if set(data)!={'scenario'}:
         abort(400)
@@ -50,15 +63,8 @@ def start(conn,data):
             abort(409)
         conn.execute('INSERT INTO lab_runs(run,scenario,started,event_count) VALUES(?,?,?,?)',
                      (run,name,now,count))
-        for index in range(count):
-            # Give each training run its own identifiers in the IPv6 documentation range.
-            network = ':'.join(run[i:i+4] for i in range(0,20,4))
-            ip = f"2001:db8:{network}:{index+1 if kind=='success' else 1}"
-            user = 'training-'+run[:8]+('-'+str(index) if name=='Password spraying' else '')
-            port = 8000+index if kind=='port' else None
-            account = None if port or kind=='web_probe' else user
-            origin = ('lab','lab-'+run[:8],run+'-'+str(index),now,403 if kind=='web_probe' else None,run)
-            result = store_event(conn,(True,kind,ip,account,port),now,origin)
+        for event,origin in records(scenario,run,now):
+            result = store_event(conn,event,now,origin)
         conn.execute("""UPDATE lab_runs SET last_event=?,last_alert=(SELECT max(id) FROM alerts)
                         WHERE run=?""",(result['event'],run))
         audit(conn,1,'Lab started · '+name+' · '+run)

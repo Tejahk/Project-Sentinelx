@@ -147,3 +147,10 @@
 ## PR #15 targeted review
 - Fixed clipped ThreatGraph selection labels at maximum zoom in pages/demo.js. Added endpoint, source and account label bounds checks to tools/check_pages.py.
 - Local Chromium passed at 1440, 768, 390 and 320 pixels, including workflows, mobile layout, reset, PDF download and request isolation. No secret scan findings in pages/. Actionlint and manual main-only workflow and artifact checks passed. Hosted deployment remains untested.
+
+## Detection quality checkpoint
+- Extracted lab.records and detection.match_event so disposable SQLite replays use existing matching without creating cases. quality.py benchmarks seven labelled scenarios or compares saved simulation revisions, with capped history, coverage, PDF and CSV. Added API permissions, schema and prior-layout recovery support.
+- Initial SQLite smoke produced 28 predictions and rendered three PDF pages. Six of seven targeted checks passed. The retention test advanced the clock beyond session expiry. Adjusted its clock to 61 seconds and removed the score mock. Next verify both database adapters, the new workspace, exports and the final regression suite.
+- Final checkpoint on feature/detection-quality. app.py, quality.py, detection.py, lab.py, incident_pdf.py, recovery.py and schema.sql support isolated simulation benchmarks. static/{index.html,hunting.js,workspace.js,quality.js,style.css} add the workspace. README.md and docs/operations.md document scoring, limits and rollback.
+- test_quality.py and test_recovery.py checks passed. Targeted SQLite 7/7, targeted local PostgreSQL 6/6, full SQLite regression 86/86. browser_phase8.py passed local desktop and mobile Chromium including regression warnings, history, exports, stream gating and encrypted restore. Fixed the browser selector to use the accessible combobox role.
+- Next step is PR review. No deployment or production tests. Lab v1 is limited to seven synthetic scenarios, four sequences per target and the latest 25 evaluations. Keep a pre-upgrade snapshot for rollback.

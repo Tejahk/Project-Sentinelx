@@ -309,3 +309,72 @@ body:not(.signed){background:radial-gradient(ellipse at 50% 15%,#10312d80,transp
  #graphCard>.bar h2{font-size:14px}
  #plot{overflow:hidden}
 }
+
+/* Source registry, detection studio and training library */
+#graphCard>.bar,#scopeRun{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#scopeRun{margin-bottom:12px;justify-content:space-between}
+#graphCard h2{margin-right:auto}
+#desk .module{scroll-margin-top:72px;min-width:0}
+.module .hint{color:#9eb2b2;max-width:90ch;margin:6px 0 17px}
+.module>.chips{margin:10px 0 18px}
+.stats,.scenarios,.studio,.ruleFields,.condition{display:grid;gap:12px}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+.stat,.scenario,.runRow,#builder fieldset{background:#0b1315;border:1px solid var(--line);border-radius:10px;padding:15px;min-width:0}
+.stat strong{display:block;font-size:25px;font-weight:600;color:var(--mint);margin-top:4px}
+.tag{padding:5px 10px;border:1px solid #264b45;background:#102522;color:#8be6d4;border-radius:6px}
+.scenarios,.runList{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr))}
+.scenario,.runRow{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+.scenario>small:first-child,#builder legend{color:var(--mint);font:600 11px ui-monospace,monospace;letter-spacing:.6px}
+#desk .scenario h3,#desk .runRow h3{margin:0;display:flex;gap:8px;align-items:center}
+.scenario svg{flex:none;color:#74bdb2}
+.scenario p{color:#b5c5c6;margin:0 0 auto}
+#desk .scenario button,#desk .rulePick.active{background:#10342e;color:#77ecd2;border-color:#216656}
+#desk .scenario button:hover{background:#175446}
+.scenario button{width:100%}
+.runRow .chips{margin:4px 0 auto}
+.studio{grid-template-columns:minmax(200px,23%) minmax(0,1fr);align-items:start}
+.rulePick,.studio .outline{width:100%;text-align:left;margin-top:8px;overflow-wrap:anywhere}
+.rulePick small{display:block;margin-top:4px;font-weight:400}
+.ruleFields{grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0 18px}
+#builder :is(label,select,input){margin:0;min-width:0}
+#builder :is(select,input){margin-top:5px}
+#builder fieldset{margin:0 0 10px;padding:12px}
+.groupTools{display:flex;gap:10px;justify-content:space-between;align-items:center}
+#builder .groupTools label{display:flex;align-items:center;gap:10px;width:auto}
+#builder .groupTools select{width:90px;margin:0}
+.condition{grid-template-columns:1fr 1fr 1.25fr auto;align-items:end;margin:10px 0}
+#builder form{margin-bottom:15px}
+#builder pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+.preview:not(:empty){background:#0a201e;border:1px solid #21534a;padding:13px;margin-bottom:12px;border-radius:8px}
+#builder textarea{font:12px/1.6 ui-monospace,monospace}
+#desk :focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+@media(max-width:1280px){#graphScope{display:none}}
+@media(max-width:1080px){
+ .studio{grid-template-columns:minmax(0,1fr)}
+ .studio section:first-child{max-height:270px;overflow:auto}
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:650px){
+ .condition,.ruleFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #graphCard>.bar h2{order:-2;width:70%}
+ #expandGraph{order:-1}
+ #graphCard>.bar select{flex:1;min-width:0}
+ .stats,.ruleFields,.condition{gap:8px}
+ .stat{padding:10px}
+ #builder .groupTools label{flex-wrap:wrap}
+}
+
+#graphLimit{display:block;padding:10px 14px 0;color:#efba68}
+#builder form>h3{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
+#desk .runRow .chips:last-child{margin:6px 0 0}
+#desk .runRow .chips:last-child button:first-child{color:var(--mint)}
+#desk .scenario button:disabled{opacity:.55}
+@media(max-width:650px){
+ #feedTable tr{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px 0;border-top:1px solid var(--line)}
+ #feedTable thead{display:none}
+ #feedTable td{border:0;padding:4px;white-space:normal;overflow-wrap:anywhere;min-width:0}
+ #feedTable td:before{display:block;content:attr(data-label);font-size:10px;color:var(--ink);text-transform:uppercase}
+ #feedTable td:last-child{grid-column:1/-1}
+ #feedTable .scroll{max-height:none}
+ #feedTable table{min-width:0;table-layout:fixed}
+}

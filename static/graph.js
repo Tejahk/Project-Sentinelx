@@ -72,8 +72,16 @@ const graph = (() => {
       if (!nodes.has(id)) nodes.set(id,{id,kind,value,record,neighbors:[],color:palette[record?.severity || kind]})
       return nodes.get(id)
     }
-    const events = data.events.filter(e=>!filter || (filter==='free' ? !e.alerts.length :
+    const source = $('graphSource').value
+    const events = data.events.filter(e=>!source || e.source===source).filter(e=>!filter || (filter==='free' ? !e.alerts.length :
       e.alerts.some(id=>cases.get(id)?.severity===filter))).slice(0,16)
+    // Bound the quadratic layout even when many rule revisions share evidence.
+    const linked=new Set(events.flatMap(e=>e.alerts).filter(id=>!filter || cases.get(id)?.severity===filter))
+    const visible=new Set([...linked].sort((a,b)=>Number(cases.get(b)?.severity==='High')-
+      Number(cases.get(a)?.severity==='High') || b-a).slice(0,24))
+    $('graphLimit').hidden=linked.size<=visible.size
+    $('graphLimit').textContent=linked.size>visible.size ?
+      'Showing 24 of '+linked.size+' incidents, high severity first. Select an event for all linked cases.' : ''
     for (const e of events) {
       const event = add('Event',e.id,e)
       function link(other) {
@@ -86,7 +94,7 @@ const graph = (() => {
       if (e.account) link(add('Account',e.account))
       for (const id of e.alerts) {
         const a = cases.get(id)
-        if (a && (!filter || a.severity===filter)) link(add('Incident',id,a))
+        if (a && visible.has(id)) link(add('Incident',id,a))
       }
     }
     $('graphScope').textContent = (stream==='1'?'Simulated':'Live')+' · '+events.length+' recent events'
@@ -129,7 +137,8 @@ const graph = (() => {
         const dx=(a.x-b.x)*force, dy=(a.y-b.y)*force
         a.dx+=dx; a.dy+=dy; b.dx-=dx; b.dy-=dy
       }
-      for (const [a,b] of edges) move(a,b,-.074)
+      // A hub with many observations should not pull every neighbor onto its label.
+      for (const [a,b] of edges) move(a,b,-.074/Math.max(1,Math.sqrt(b.neighbors.length/4)))
       for (let i=0;i<all.length;i++) {
         const a=all[i]
         for (let j=0;j<i;j++) {
@@ -193,9 +202,10 @@ const graph = (() => {
     for (const [a,b] of edges) {
       const midX = (a.x+b.x)/2+(b.y-a.y)*.12
       const midY = (a.y+b.y)/2-(b.x-a.x)*.12
-      const active = [a,b].some(n=>n.id===focus || n.neighbors.some(v=>v.id===focus))
+      const active = a.id===focus || b.id===focus
+      const related = a.neighbors.some(n=>n.id===focus)
       layer.append(svg('path',{d:'M'+a.x+' '+a.y+' Q'+midX+' '+midY+' '+b.x+' '+b.y,
-        fill:'none',stroke:b.color,'stroke-opacity':active ? .68 : .29,'stroke-width':active?1.6:1.1}))
+        fill:'none',stroke:b.color,'stroke-opacity':active ? .8 : related ? .32 : .15,'stroke-width':active?1.6:1.1}))
     }
     // Reserve icon space first, then place the selected label before others.
     const ordered = [...nodes.values()].sort((a,b)=>Number(b.id===focus)-Number(a.id===focus))
@@ -334,7 +344,8 @@ const graph = (() => {
     data=stream=signature=focus=layer=drag=null
     nodes.clear()
     edges=[]
-    $('graphFilter').value=''
+    $('graphLimit').hidden=true
+    $('graphSource').value=$('graphFilter').value=''
     $('network').replaceChildren()
     for (const id of ['focusContent','graphScope','graphSize','focusKind']) $(id).replaceChildren()
     $('analysis').classList.remove('expanded')
@@ -343,7 +354,7 @@ const graph = (() => {
     $('expandGraph').setAttribute('aria-label','Expand graph')
     fit()
   }
-  $('graphFilter').onchange=()=>{ fit(); refresh(data,stream,true) }
+  $('graphSource').onchange=$('graphFilter').onchange=()=>{ fit(); refresh(data,stream,true) }
   $('zoomIn').onclick=()=>zoom(1.25)
   $('zoomOut').onclick=()=>zoom(.8)
   $('fitGraph').onclick=fit
@@ -368,7 +379,16 @@ const graph = (() => {
     canvas.setPointerCapture(e.pointerId)
     drag=point(e)
   }
-  canvas.onpointermove=e=>{
+  canvas.onkeydown=e=>{
+    const delta={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key]
+    if (!delta || !nodes.size) return
+    e.preventDefault()
+    x+=delta[0]
+    y+=delta[1]
+    transform()
+  }
+  // Some browsers coalesce the last move with pointer release.
+  canvas.onpointermove=canvas.onpointerup=e=>{
     if (!drag || !canvas.hasPointerCapture(e.pointerId)) return
     const p=point(e)
     x+=p.x-drag.x; y+=p.y-drag.y; drag=p

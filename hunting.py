@@ -9,8 +9,7 @@ from workspace import audit
 from detection import WINDOWS_KINDS, configured, normalize
 
 
-EVENTS = """SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,w.logon_type,w.received
-            FROM events e LEFT JOIN windows_events w ON w.event=e.id"""
+from sources import EVENTS, SOURCE, SOURCES, KINDS
 LINKS = """SELECT event FROM evidence WHERE alert=?
            UNION SELECT event FROM alerts WHERE id=?"""
 
@@ -34,12 +33,14 @@ def number(value, high, low=1):
 
 
 def filters(data):
-    if not isinstance(data, dict) or set(data) - {'q', 'kind', 'start', 'end', 'event_id', 'ioc'}:
+    if not isinstance(data, dict) or set(data) - {'q', 'kind', 'start', 'end', 'event_id', 'ioc', 'source'}:
         abort(400)
     q = data.get('q', '')
     if not isinstance(q, str) or not re.fullmatch(r'[\w@.:+%-]{0,80}', q, re.ASCII):
         abort(400)
-    if data.get('kind', '') not in ('', 'failure', 'success', 'port', *WINDOWS_KINDS):
+    if 'source' in data and data['source'] not in SOURCES:
+        abort(400)
+    if data.get('kind', '') not in ('', 'failure', 'success', 'port', *KINDS['json'], *WINDOWS_KINDS):
         abort(400)
     if type(data.get('ioc', False)) is not bool:
         abort(400)
@@ -57,13 +58,13 @@ def hunt(conn, sim, data):
     f = filters(data['filters'])
     page = number(data['page'], 1000000)
     where, params = ['e.simulated=?'], [sim]
-    for field, condition in [('kind', 'e.kind=?'), ('event_id', 'w.event_id=?'),
+    for field, condition in [('source', SOURCE+'=?'), ('kind', 'e.kind=?'), ('event_id', 'w.event_id=?'),
                              ('start', 'e.ts>=?'), ('end', 'e.ts<=?')]:
         if f.get(field) or f.get(field) == 0:
             where.append(condition)
             params.append(f[field])
     if f.get('q'):
-        columns = ('e.ip', 'e.account', 'w.hostname', 'w.record_id', 'e.port', 'e.id')
+        columns = ('e.ip', 'e.account', 'w.hostname', 'o.sensor', 'w.record_id', 'e.port', 'e.id')
         where.append('(' + ' OR '.join(f"lower(CAST({c} AS TEXT)) LIKE ? ESCAPE '!'" for c in columns) + ')')
         term = f['q'].lower().replace('%','!%').replace('_','!_')
         params.extend(['%' + term + '%'] * len(columns))
@@ -80,13 +81,18 @@ def hunt(conn, sim, data):
 
 def catalog(conn, sim):
     rules = list(configured(conn, sim))
+    counts = {r['rule']:dict(r) for r in conn.execute("""
+        SELECT a.rule,f.technique,count(*) AS alerts FROM alerts a JOIN events e ON a.event=e.id
+        JOIN findings f ON a.id=f.alert WHERE e.simulated=? GROUP BY a.rule,f.technique""",(sim,))}
     for rule in rules:
-        rule['alerts'] = conn.execute("""SELECT count(*) FROM alerts a JOIN events e ON a.event=e.id
-            WHERE e.simulated=? AND a.rule=?""", (sim, rule['name'])).fetchone()[0]
+        rule['alerts'] = counts.pop(rule['name'],{}).get('alerts',0)
+    # Include observed lab-only and versioned custom techniques without adding editable built-ins.
+    additional = [dict(name=name,technique=r['technique'],alerts=r['alerts'])
+                  for name,r in counts.items() if r['technique']]
     searches = [dict(id=r['id'], name=r['name'], filters=json.loads(r['filters']))
                 for r in conn.execute('SELECT * FROM searches WHERE simulated=? ORDER BY name', (sim,))]
     indicators = list(map(dict, conn.execute('SELECT * FROM indicators WHERE simulated=? ORDER BY id DESC', (sim,))))
-    return dict(rules=rules, searches=searches, indicators=indicators)
+    return dict(rules=rules, additional=additional, searches=searches, indicators=indicators)
 
 
 def change(conn, sim, section, data):

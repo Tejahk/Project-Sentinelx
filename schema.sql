@@ -87,3 +87,26 @@ CREATE TABLE IF NOT EXISTS deliveries(
  alert INTEGER NOT NULL REFERENCES notifications(alert), channel TEXT NOT NULL,
  state TEXT NOT NULL, PRIMARY KEY(alert,channel)
 );
+
+CREATE TABLE IF NOT EXISTS lab_runs(
+ run TEXT PRIMARY KEY, scenario TEXT NOT NULL, started INTEGER NOT NULL,
+ event_count INTEGER NOT NULL, reset_at INTEGER, last_event INTEGER, last_alert INTEGER
+);
+CREATE TABLE IF NOT EXISTS origins(
+ event INTEGER PRIMARY KEY REFERENCES events(id), source TEXT NOT NULL,
+ sensor TEXT NOT NULL, fingerprint TEXT NOT NULL, received INTEGER NOT NULL,
+ http_status INTEGER, run TEXT REFERENCES lab_runs(run),
+ UNIQUE(source,sensor,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS run_events ON origins(run,event);
+CREATE TABLE IF NOT EXISTS feeds(
+ source TEXT NOT NULL, sensor TEXT NOT NULL, seen INTEGER NOT NULL,
+ accepted INTEGER NOT NULL, duplicates INTEGER NOT NULL, rejected INTEGER NOT NULL,
+ PRIMARY KEY(source,sensor)
+);
+CREATE TABLE IF NOT EXISTS revisions(
+ simulated INTEGER NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
+ definition TEXT NOT NULL, changed INTEGER NOT NULL, actor TEXT NOT NULL,
+ PRIMARY KEY(simulated,name,version)
+);
+CREATE INDEX IF NOT EXISTS stream_time ON events(simulated,ts,id);

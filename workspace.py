@@ -3,6 +3,8 @@ import time
 
 from flask import abort, g
 
+from sources import EVENTS
+
 
 def audit(conn, sim, action, aid=None):
     # Never infer the actor from an assignment.
@@ -70,18 +72,18 @@ def linked(conn, aid):
 
 def related(conn, aid, sim):
     # Compare exact stored identities only, including per-device pseudonyms.
-    return list(map(dict, conn.execute('''WITH seed AS (
-        SELECT e.id,e.account,e.ip,w.hostname FROM events e LEFT JOIN windows_events w ON w.event=e.id
-        WHERE e.id IN (SELECT event FROM evidence WHERE alert=? UNION SELECT event FROM alerts WHERE id=?)
+    return list(map(dict, conn.execute(f"""WITH seed AS (
+        {EVENTS} WHERE e.id IN (SELECT event FROM evidence WHERE alert=? UNION SELECT event FROM alerts WHERE id=?)
     )
-    SELECT e.id,e.ts,e.kind,e.account,e.ip,e.simulated,e.port,w.hostname,w.record_id,w.event_id,w.occurred,w.received,w.logon_type,
-           e.account IN (SELECT account FROM seed) AS same_account,
-           e.ip IN (SELECT ip FROM seed) AS same_ip,
-           w.hostname IN (SELECT hostname FROM seed) AS same_host
-    FROM events e LEFT JOIN windows_events w ON w.event=e.id
-    WHERE e.simulated=? AND e.id NOT IN (SELECT id FROM seed)
-      AND (e.account IN (SELECT account FROM seed) OR e.ip IN (SELECT ip FROM seed) OR w.hostname IN (SELECT hostname FROM seed))
-    ORDER BY e.id DESC LIMIT 20''', (aid, aid, sim))))
+    SELECT candidate.*,
+           account IN (SELECT account FROM seed) AS same_account,
+           ip IN (SELECT ip FROM seed) AS same_ip,
+           hostname IN (SELECT hostname FROM seed) AS same_host
+    FROM ({EVENTS}) candidate
+    WHERE simulated=? AND id NOT IN (SELECT id FROM seed)
+      AND COALESCE(run,'')=(SELECT COALESCE(run,'') FROM seed LIMIT 1)
+      AND (account IN (SELECT account FROM seed) OR ip IN (SELECT ip FROM seed) OR hostname IN (SELECT hostname FROM seed))
+    ORDER BY id DESC LIMIT 20""", (aid, aid, sim))))
 
 
 def sla(case):

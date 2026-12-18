@@ -10,6 +10,9 @@ from werkzeug.exceptions import HTTPException
 
 from detection import ingest
 import accounts
+import sources
+import builder
+import lab
 import dispatch
 import reports
 import telemetry
@@ -103,6 +106,20 @@ def create_app():
             g.role = next((role for role, key in keys.items()
                            if hmac.compare_digest(header, ('Bearer ' + key).encode())), None)
             access.identify(header)
+            if request.endpoint == 'batch':
+                if g.role != 'collector' or not request.is_secure:
+                    abort(403)
+                access.limit('masked-ingest',60)
+                return
+            if request.endpoint in ('save_rule','reset_run'):
+                if g.role != 'admin' and not (request.endpoint=='save_rule' and g.role=='analyst' and 'username' not in g):
+                    abort(403)
+                return
+            if request.endpoint in ('preview_rule','start_run'):
+                if g.role not in ('analyst','admin'):
+                    abort(403)
+                access.limit(request.endpoint,20)
+                return
             if request.endpoint in ('revoke', 'rotate_device', 'test_notification') or ('username' in g and (
                     request.endpoint == 'register' or (request.endpoint == 'update_settings'
                     and request.view_args['section'] == 'rules'))):
@@ -145,7 +162,10 @@ def create_app():
         return {'error': exc.name}, exc.code
 
     def payload():
-        data = request.get_json()
+        try:
+            data = request.get_json()
+        except RecursionError:
+            abort(400)
         if not isinstance(data, dict):
             abort(400)
         return data
@@ -181,6 +201,48 @@ def create_app():
         except ValueError:
             abort(400)
 
+    @app.post('/api/ingest')
+    def batch():
+        # This route only accepts live telemetry. Never silently ignore a simulation flag.
+        if request.args:
+            abort(400)
+        return sources.batch(db(),payload())
+
+    @app.get('/api/builder')
+    def rules():
+        sim = hunting.source()
+        if 'name' in request.args:
+            return builder.history(db(),sim,request.args['name'])
+        return builder.catalog(db(),sim)
+
+    @app.post('/api/builder/preview')
+    def preview_rule():
+        return builder.preview(db(),hunting.source(),payload())
+
+    @app.patch('/api/builder')
+    def save_rule():
+        return builder.save(db(),hunting.source(),payload())
+
+    def simulation():
+        if hunting.source()!=1:
+            abort(400)
+        return db()
+
+    @app.get('/api/lab')
+    def scenarios():
+        return lab.catalog(simulation())
+
+    @app.post('/api/lab')
+    def start_run():
+        return lab.start(simulation(),payload()),201
+
+    @app.post('/api/lab/reset')
+    def reset_run():
+        data = payload()
+        if set(data)!={'run'} or not sources.valid('[a-f0-9]{24}',data['run']):
+            abort(400)
+        return lab.reset(simulation(),data['run'])
+
     @app.get('/api/dashboard')
     def dashboard():
         sim = request.args.get('simulated', '1')
@@ -189,9 +251,12 @@ def create_app():
         sim = int(sim)
         conn = db()
         conn.execute('BEGIN')
-        events = conn.execute('''SELECT e.*,w.hostname,w.record_id,w.event_id,w.occurred,
-            w.logon_type,w.received FROM events e LEFT JOIN windows_events w ON w.event=e.id
-            WHERE simulated=? ORDER BY e.id DESC LIMIT 50''', (sim,))
+        run = request.args.get('run')
+        if run is not None and (not sim or not sources.valid('[a-f0-9]{24}',run)):
+            abort(400)
+        condition = ' AND o.run=?' if run else ''
+        events = conn.execute(sources.EVENTS+' WHERE e.simulated=?'+condition+' ORDER BY e.id DESC LIMIT 50',
+                              (sim,run) if run else (sim,))
         alerts = conn.execute('''SELECT a.*, c.detected,c.first_event,c.resolved, e.ts,e.ip,e.account,e.simulated,f.risk,f.hits,f.technique,n.created AS notification,
             COALESCE(p.priority,CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority
             FROM alerts a JOIN events e ON a.event=e.id LEFT JOIN findings f ON f.alert=a.id
@@ -250,9 +315,14 @@ def create_app():
                       else 'Not configured') for name,key in [('Gemini','GEMINI'), ('OpenAI','OPENAI'),
                       ('VirusTotal','VT'), ('AbuseIPDB','ABUSEIPDB')]}
         delivery = []
-        if not hunting.source():
+        sim = hunting.source()
+        if not sim:
             delivery = list(map(dict,conn.execute('SELECT channel,state,count(*) AS total FROM deliveries GROUP BY channel,state')))
-        return dict(database='PostgreSQL' if url else 'SQLite', providers=states, deliveries=delivery,
+        feeds = [] if sim else list(map(dict,conn.execute(
+            'SELECT * FROM feeds ORDER BY seen DESC,source,sensor')))
+        devices = [] if sim else list(map(dict,conn.execute(
+            'SELECT hostname,health,seen,accepted FROM collectors ORDER BY hostname')))
+        return dict(feeds=feeds,devices=devices,now=int(time.time()),database='PostgreSQL' if url else 'SQLite', providers=states, deliveries=delivery,
                     channels=list(dispatch.channels()))
 
     @app.get('/api/activity')

@@ -2,10 +2,10 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sentinel X · Operations</title><link rel="stylesheet" href="/assets/style.css">
 <header><button id="collapse" hidden aria-label="Toggle sidebar" aria-expanded="true">☰</button>
-<strong><svg width="25" height="26" viewBox="0 0 26 26" aria-hidden="true"><path fill="#55e5c1" d="M13 1 24 5v7q0 7-11 13Q2 19 2 12V5z"/><path stroke="#0b1726" stroke-width="3" d="m8 7 10 11M18 7 8 18"/></svg> SENTINEL <b>X</b></strong>
-<span>SECURITY OPERATIONS</span><small id="identity"></small><button id="exit" hidden>Sign out</button></header>
+<strong class="brand"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path fill="#53f5c7" d="M1 4h11l9 12-6 7zm38 32H28l-9-12 6-7z"/><path fill="#23af96" d="M39 4H28l-7 9 6 7zM1 36h11l7-9-6-7z"/></svg>Sentinel <b>X</b></strong>
+<span>Security operations</span><small id="clock"></small><small id="identity"></small><button id="exit" hidden>Sign out</button></header>
 <main>
-<form id="login"><small>WORKSPACE ACCESS</small><h1>Sentinel X</h1>
+<form id="login"><strong class="brand"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path fill="#53f5c7" d="M1 4h11l9 12-6 7zm38 32H28l-9-12 6-7z"/><path fill="#23af96" d="M39 4H28l-7 9 6 7zM1 36h11l7-9-6-7z"/></svg>Sentinel <b>X</b></strong><h1>Workspace access</h1>
 <label>Username · blank for token access<input id="username" autocomplete="username" maxlength="32"></label>
 <label>Password or role token<input id="token" type="password" autocomplete="current-password" required></label><button class="primary">Sign in →</button></form>
 <div id="workspace" hidden>
@@ -26,7 +26,7 @@
 <button data-page="soar">SOAR</button>
 <small>GOVERNANCE</small><button data-page="audit">Activity audit</button></nav>
 <div id="desk">
-<div class="bar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
+<div class="bar" id="toolbar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
 <button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
 <div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
 <section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div><h2>System services</h2><small>Global configuration and last provider result on this worker</small><div id="services"></div>
@@ -36,14 +36,31 @@
 <small role="status" id="testResult"></small></div><h2>Account access</h2><div id="accounts"></div></div></section>
 <div id="overview">
 <details id="notices" hidden><summary id="noticeTitle" aria-live="polite"></summary><div id="noticeList"></div></details>
-<div id="metrics"></div><section class="performance"><div class="bar"><h2>Alert arrivals</h2><small>24 hourly intervals · tracked incidents</small></div><div id="arrivals"></div><div id="timing" class="chips"></div></section>
-<div class="grid charts"><section><div class="bar"><h2>Event volume</h2><small>24 hourly intervals · local time</small></div><div id="trend"></div></section>
+<div id="metrics"></div>
+<div id="analysis">
+<section id="graphCard">
+<div class="bar"><h2><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m6 7 8-3 2 10-10-7-2 9 12-2"/><circle cx="6" cy="7" r="2"/><circle cx="14" cy="4" r="2"/><circle cx="16" cy="14" r="2"/><circle cx="4" cy="16" r="2"/></svg>ThreatGraph</h2>
+<small id="graphScope"></small>
+<select id="graphFilter" aria-label="Filter graph evidence"><option value="">All evidence</option><option>High</option><option>Medium</option><option value="free">Unlinked events</option></select>
+<button id="expandGraph" aria-label="Expand graph" title="Expand graph">⛶</button></div>
+<div id="plot">
+<svg id="network" role="group" aria-label="Observed relationships. Tab to a node and press Enter to inspect."></svg>
+<p class="empty" id="graphEmpty"></p>
+<div id="camera"><button aria-label="Zoom in" id="zoomIn">+</button><button aria-label="Zoom out" id="zoomOut">−</button><button aria-label="Reset graph view" id="fitGraph" title="Reset graph view">⌖</button></div>
+<small id="graphSize"></small></div>
+<div id="legend"></div>
+</section>
+<section id="inspector"><div class="bar"><h2>Investigation</h2><small id="focusKind"></small></div>
+<div id="focusContent"></div></section>
+</div>
+<div class="charts"><section class="performance"><div class="bar"><h2>Incident volume</h2><small>24 hours</small></div><div id="arrivals"></div><div id="timing" class="chips"></div></section>
+<section><div class="bar"><h2>Event volume</h2><small>24 hours</small></div><div id="trend"></div></section>
 <section><h2>Incident severity</h2><div id="severity"></div></section></div>
 <section><div class="bar"><h2>Incident queue</h2><button id="allCases">View all →</button></div><div id="queue"></div></section>
 <section><div class="bar"><h2>Recent activity</h2><button id="allEvents">Event stream →</button></div><div id="events"></div></section>
 </div>
 <div id="incidents" hidden>
-<div class="grid"><section><h2>Alert queue</h2><div class="controls"><input id="caseSearch" aria-label="Filter alerts" placeholder="Filter by rule, #ID or owner">
+<div class="grid forensic"><section><h2>Alert queue</h2><div class="controls"><input id="caseSearch" aria-label="Filter alerts" placeholder="Filter by rule, #ID or owner">
 <select id="caseState" aria-label="Filter status"><option value="">All states</option><option>Open</option><option>Investigating</option><option>Resolved</option></select></div><div id="alerts"></div></section>
 <section><div class="bar"><h2>Investigation</h2><div class="controls" id="exports" hidden><button id="report" hidden>JSON ↓</button><button id="csv">CSV ↓</button><button id="pdf">PDF ↓</button></div></div><div id="detail">Select an alert to review evidence.</div>
 <div id="connections"></div><form id="edit" hidden><div class="controls"><label>Assigned to<input required maxlength="64" id="owner" list="owners"><datalist id="owners"></datalist></label>
@@ -51,7 +68,8 @@
 <label>Priority<select id="priority"><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label></div>
 <label>Linked alert IDs · comma separated<input id="links" placeholder="e.g. 4, 12" pattern="[0-9, ]*"></label>
 <label>Investigation or resolution note<textarea required maxlength="1000" id="note"></textarea></label>
-<button class="primary">Save update</button> <button type="button" id="escalate">Set P1 for escalation</button></form><div id="notes"></div></section></div>
+<button class="primary">Save update</button> <button type="button" id="escalate">Set P1 for escalation</button></form></section>
+<section><h2>Incident lifecycle</h2><div id="caseSteps"></div><div id="caseAI"></div><div id="notes"></div></section></div>
 
 </div>
 <section id="rules" hidden>
@@ -104,4 +122,4 @@
 <label>Playbook<select id="playbook" required></select></label><button class="primary">Dry run</button></form>
 <h2>Execution history · latest 100</h2><div id="runs"></div></section>
 <section id="attack" hidden><p>Technique mappings suggest investigation leads. Counts include resolved alerts in this stream. Expand a technique to see mapped rules. Slate · 0, green · 1–4, amber · 5+ alerts.</p><div id="heatmap"></div><div id="techniques"></div></section>
-</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script></html>
+</div></div></main><p role="alert" id="error"></p><script src="/assets/ui.js"></script><script src="/assets/hunting.js"></script><script src="/assets/workspace.js"></script><script src="/assets/operations.js"></script><script src="/assets/response.js"></script><script src="/assets/graph.js"></script></html>

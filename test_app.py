@@ -113,6 +113,20 @@ class Workflow(unittest.TestCase):
         self.assertEqual([e['id'] for e in case['evidence']], [1, 2, 3, 7])
         self.assertTrue(all(e['simulated'] for e in case['evidence']))
 
+    def test_dashboard_evidence_is_stream_scoped(self):
+        for _ in range(3):
+            for sim in (True, False):
+                self.submit(self.logs[0] | {'simulated': sim})
+        for sim in (1, 0):
+            data = self.client.get(f'/api/dashboard?simulated={sim}', headers=self.v).json
+            self.assertEqual(len(data['alerts']), 1)
+            aid = data['alerts'][0]['id']
+            evidence = self.client.get(f'/api/incidents/{aid}', headers=self.v).json['evidence']
+            self.assertCountEqual([e['id'] for e in evidence], [e['id'] for e in data['events']])
+            for event in data['events']:
+                self.assertEqual(event['simulated'], sim)
+                self.assertEqual(event['alerts'], [aid])
+
     def test_custom_windows_and_dedup(self):
         rule = dict(name='Repeated failures', threshold=2, seconds=10)
         self.assertEqual(self.change('rules', **rule).status_code, 200)

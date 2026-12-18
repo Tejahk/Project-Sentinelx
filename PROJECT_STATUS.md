@@ -87,3 +87,14 @@
 ### Slack notification test
 - app.py, dispatch.py and static/index.html + static/operations.js add a named-admin-only System health button. The existing webhook receives a fixed TEST message. One attempt per minute per worker across streams. Requests and outcomes appear in the selected stream's audit without incident records.
 - test_operations.py covers permissions, rate limits, redaction and incident isolation. All 57 tests, JS syntax and Chromium workflows passed with mocked delivery. No live Slack message or deployment.
+
+### Phase 7 — SOC workspace
+- app.py and test_app.py expose and test stream-scoped trigger and evidence IDs in the dashboard snapshot. No migration, new dependency or configuration change.
+- static/index.html, style.css, graph.js, ui.js, hunting.js, operations.js, workspace.js and response.js add the responsive console, observed relationships, operational charts, lifecycle, three-panel investigation and explicit Copilot requests. README.md and docs/phase7 contain usage and simulation captures.
+- Passed 58 unittest cases, 45 local PostgreSQL workflow cases and JavaScript syntax checks. Local Chromium desktop/mobile checks covered graph controls, keyboard selection, stream isolation, HTTPS synthetic ingestion and refresh, drafts, roles, incident updates, exports, SOAR, mocked Slack, local Copilot and encrypted recovery.
+- Graph scope is 16 matching events from the latest 50. Dribbble blocked access, so the original design follows the written brief. External providers, physical Windows hardware and production remain unverified. Pending PR review. No merge or deployment.
+
+### PR #11 layout review
+- static/graph.js uses the canvas aspect ratio, separates crowded nodes and measures labels before placement. Dense labels can shorten or hide. Full values remain in the inspector. static/style.css and static/ui.js simplify scrolling and reset the activity panel on case selection. Updated docs/phase7/after-*.png with simulated data. Backend unchanged.
+- 58 unittest and 45 PostgreSQL workflow tests passed, plus JS syntax checks. Local Chromium checked a 29-node simulation at eight widths from 320 to 1512 px without label, icon or control overlap. Metric cards and link counts matched the API. Verified scrolling, roles, stream isolation, synthetic HTTPS collector polling and restart, drafts, SOAR, exports, local Copilot, mocked Slack and encrypted recovery.
+- No local blockers. External services and production remain untested. Awaiting review before merge or deployment.

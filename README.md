@@ -2,6 +2,16 @@
 
 A single-node mini-SIEM for triaging authentication events and simulated port activity. Flask serves a same-origin dashboard and JSON API. SQLite or optional PostgreSQL stores events, alerts and investigation history. An optional Windows collector forwards authorized logons. No network probes run.
 
+## SOC workspace
+
+[Command center](docs/phase7/after-desktop.png) · [Mobile](docs/phase7/after-mobile.png) · [Investigation](docs/phase7/after-incident.png) — screenshots use isolated simulation data.
+
+Choose Live or Simulated in the command center. ThreatGraph displays up to 16 matching events from the latest 50 in that stream. Lines connect each event to its recorded source, account, endpoint when present, and incidents where it triggered detection or appears as evidence. Position and distance carry no geographic, routing or causal meaning. An absent link may simply fall outside the window.
+
+- Select a node or press Enter to inspect evidence. Drag the background to pan, zoom with +/− or Shift + wheel, and use the crosshair to reset. Filter by incident severity or unlinked events. Use Threat Hunting for older records.
+- While visible, the command center polls every 10 seconds. Metrics cover the selected stream. Sparklines group events by event hour and incidents by detection hour for their current status over 24 hourly buckets. Collector health appears only for live data.
+- Open an investigation to review the queue, update the incident and inspect its timeline. Analysts and admins can explicitly request Copilot guidance. The existing provider privacy controls and labelled local fallback apply.
+
 ## Local setup
 
 Use Python 3.12 on Linux. Generate three separate 64-character random hex tokens with a password manager. Run these commands from the repository root in a private Bash shell and paste each token at its hidden prompt.
@@ -133,7 +143,7 @@ Startup adds tables and indexes to the existing SQLite database. Back up before 
 Send an Authorization header with Bearer followed by the role token. Write JSON with Content-Type application/json. The request limit is 8 KiB.
 
 - POST /api/events accepts one event such as `{"kind":"failure","account":"ava","ip":"192.0.2.9","simulated":true}`. Use success for a successful login. For port events replace account with an integer port from 1 through 65535 and keep simulated true. Only submit authorized authentication logs with simulated false. Returns 201 with event ID and triggered rules.
-- GET /api/dashboard?simulated=1 selects sample data. Use 0 for live.
+- GET /api/dashboard?simulated=1 selects sample data. Use 0 for live. Each recent event includes an `alerts` array of same-stream incident IDs.
 - GET /api/incidents/1 reads a case and its notes. PATCH the same path with `{"owner":"Alex","status":"Resolved","note":"Confirmed training event"}`. Allowed states are Open, Investigating and Resolved.
 
 ## Deployment and limits

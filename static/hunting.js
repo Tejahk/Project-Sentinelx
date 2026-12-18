@@ -167,6 +167,8 @@ async function navigate(target) {
 for (const tab of tabs) tab.onclick = action(() => navigate(tab.dataset.page))
 $('refresh').onclick = action(() => navigate(view))
 $('source').onchange = action(async () => {
+  $('clock').textContent = ''
+  graph.reset()
   resetResponse()
   selected = null
   queue = []

@@ -201,15 +201,28 @@ def create_app():
         collectors = conn.execute('''SELECT hostname,seen,health,build,accepted,
             CASE WHEN seen>=? THEN 1 ELSE 0 END AS online FROM collectors ORDER BY hostname''', (int(time.time())-90,))
         cases = list(map(dict, alerts))
+        # Resolve direct triggers and correlated evidence in this same read snapshot.
+        recent = {e['id']: dict(e, alerts=[]) for e in events}
+        by_id = {case['id']: case for case in cases}
         for case in cases:
             workspace.sla(case)
+            if case['event'] in recent:
+                recent[case['event']]['alerts'].append(case['id'])
+        if recent:
+            slots = ','.join('?' for _ in recent)
+            links = conn.execute(f'SELECT event,alert FROM evidence WHERE event IN ({slots}) ORDER BY alert',
+                                 tuple(recent))
+            for link in links:
+                event, aid = link['event'], link['alert']
+                if aid in by_id and aid not in recent[event]['alerts']:
+                    recent[event]['alerts'].append(aid)
         return dict(trend=workspace.trend(conn, sim), metrics=workspace.metrics(cases),
                     username=g.get('username'), accounts={k:v['role'] for k,v in access.users.items()}
                     if g.role == 'admin' else {},
                     owners=[k for k,v in access.users.items() if v['role'] != 'viewer']
                     if 'username' in g and g.role != 'viewer' else [],
                     collectors=list(map(dict, collectors)) if sim == 0 else [],
-                    role=g.role, events=list(map(dict, events)), alerts=cases,
+                    role=g.role, events=list(recent.values()), alerts=cases,
                     total=conn.execute('SELECT count(*) FROM events WHERE simulated=?', (sim,)).fetchone()[0])
 
     @app.post('/api/notifications/test')

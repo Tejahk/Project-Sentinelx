@@ -4,3 +4,13 @@
 instance/
 *.db*
 __pycache__/
+# Local recovery exports, alternate SQLite paths and private keys
+*.sx
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.key
+*.pem

@@ -174,8 +174,10 @@ function graph() {
     nodes.push(event)
   })
   const selected=nodes.find(n=>n.id===focusNode)
-  const dx=-320-(selected.x-320)*(1-1/zoom)
-  const dy=-195-(selected.y-195)*(1-1/zoom)
+  // Center the selection where possible without panning beyond the graph.
+  const center=(value,half)=>Math.max(half/zoom,Math.min(value,2*half-half/zoom))
+  const dx=-center(selected.x,320)
+  const dy=-center(selected.y,195)
   byId('graph').innerHTML=`<svg viewBox="0 0 640 390" aria-label="Select an evidence node">
     <g transform="translate(320 195) scale(${zoom}) translate(${dx} ${dy})">
     ${edges.map(([a,b])=>`<line class="${[a,b].includes(selected)?'lit':''}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join('')}

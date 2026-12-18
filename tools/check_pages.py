@@ -61,6 +61,17 @@ def exercise(browser, url, width):
     assert 'scale(1.25)' in page.get_attribute('#graph svg > g','transform')
     click('out')
     click('fit')
+    for node in ('host0', 'ip0', 'account0'):
+        click('node:'+node)
+        for _ in range(4):
+            click('in')
+        assert page.locator('.chosen text').evaluate("""label => {
+            const graph = label.ownerSVGElement.getBoundingClientRect()
+            const box = label.getBoundingClientRect()
+            return box.left >= graph.left && box.right <= graph.right &&
+                   box.top >= graph.top && box.bottom <= graph.bottom
+        }"""), (width, node)
+        click('fit')
     page.select_option('#scope','6')
     assert page.locator('.account').count()==3
     click('node:account1')

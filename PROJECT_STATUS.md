@@ -143,3 +143,7 @@
 - Added pages/index.html, demo.css, demo.js and sample.pdf. In-memory synthetic scenarios drive the graph, metrics, stream, incident history, MITRE view, threshold previews and approval walkthrough. AI guidance is pre-generated. The fixed PDF matches the reviewed simulated export. No production application or database files changed.
 - Added tools/check_pages.py, desktop and mobile screenshots, docs/pages.md and a README link. Local Chromium passed at 1440, 768, 390 and 320 pixels under the project URL path, including all seven runs, note escaping, approval invalidation, resolution, reset, PDF identity and request restrictions. All 80 existing unit tests passed. Validated 106 documentation references and reviewed the secret scan. Only the known synthetic rejection fixture was flagged.
 - .github/workflows/pages-demo.yml passed actionlint. Verified manual dispatch, main-only packaging and the four-file allowlist. GitHub Pages was disabled during review. No live deployment or external provider testing. Pending approval for merge and publication.
+
+## PR #15 targeted review
+- Fixed clipped ThreatGraph selection labels at maximum zoom in pages/demo.js. Added endpoint, source and account label bounds checks to tools/check_pages.py.
+- Local Chromium passed at 1440, 768, 390 and 320 pixels, including workflows, mobile layout, reset, PDF download and request isolation. No secret scan findings in pages/. Actionlint and manual main-only workflow and artifact checks passed. Hosted deployment remains untested.

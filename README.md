@@ -38,7 +38,7 @@ python3 log_shipper.py "$origin" json service-01 /private/events.jsonl
 unset SX_COLLECTOR SX_MASK_KEY
 ```
 
-Choose the applicable command, replace the file path and year, and use an approved non-personal sensor alias matching `[a-z][a-z0-9-]{0,30}`. These commands ingest **live records** and may generate real notifications. Verify HTTPS origin and trusted proxy configuration before use. Each invocation reads a UTF-8 file once. It retries transient failures, reports counts only and skips malformed or unsupported lines. Replaying an unchanged file is safe. Identity is scoped to source and sensor and uses a keyed digest of byte offset and line. Rotation, reformatting or changed keys can defeat deduplication. Use stable, nonoverlapping exports. This importer does not tail files.
+Choose the applicable command, replace the file path and year, and use an approved non-personal sensor alias matching `[a-z][a-z0-9-]{0,30}`. These commands ingest **live records** and may generate real notifications. Verify HTTPS origin and trusted proxy configuration before use. Each invocation reads a UTF-8 file once. It retries transient failures, reports counts only and skips malformed or unsupported lines. Replaying an unchanged file is safe. Identity is scoped to source and sensor and uses a keyed digest of byte offset and line, plus the supplied year for classic syslog timestamps. IPv4-mapped IPv6 addresses use the IPv4 pseudonym. If you tested the initial PR build, do not replay those files against the revised importer without checking for changed identities. Rotation, reformatting or changed keys can defeat deduplication. Use stable, nonoverlapping exports. This importer does not tail files.
 
 - Linux accepts OpenSSH password/public-key failure and success lines and sudo denial indicators. Syslog accepts generic messages and sudo warnings. Use RFC 3339 timestamps with offsets or classic English month/day/time in UTC with an explicit year. Split classic files at year boundaries. No general RFC 5424 decoder is included.
 - Apache and Nginx accept common/combined access lines with explicit UTC offsets. Only the HTTP status and event class survive parsing. Sensitive path indicators are heuristic signals. A match does not prove compromise.
@@ -55,7 +55,7 @@ The shipper masks accounts and IPs with domain-separated HMAC-SHA256. Local syst
 | account | u- followed by 32 lowercase hex digits, or null when absent |
 | http_status | 100–599 for web events, otherwise null |
 
-Limits are 16 records and 8 KiB per request, 60 requests per minute per worker across masked feeds and 100 source/sensor pairs. Invalid batches roll back atomically. Empty batches report contact. File status describes last receipt, not continuous availability. Check **Live events → Log sources**, then select a sensor to hunt. Event stream, hunting and ThreatGraph support source filters. ThreatGraph filters within its 50 latest records and displays 16. Use hunting for older data.
+Limits are 16 records and 8 KiB per request, 60 requests per minute per worker across masked feeds and 100 source/sensor pairs. Send no query parameters. The endpoint rejects stream selectors. An exact replay increments the duplicate count. Reusing an ID with different normalized evidence returns HTTP 409. Invalid or conflicting batches roll back atomically. Empty batches report contact. File status describes last receipt, not continuous availability. Check **Live events → Log sources**, then select a sensor to hunt. Event stream, hunting and ThreatGraph support source filters. ThreatGraph filters within its 50 latest records and displays up to 16 events and 24 linked incidents, prioritizing high severity. Select an event for the full list of case links. Use hunting for older data.
 
 ### Rules and simulations
 
@@ -70,7 +70,7 @@ All ingestion routes share `detection.store_event`. The event projection include
 
 ### Upgrade and verification
 
-No additional server secrets or runtime dependencies are required. Before upgrading, pause writers, download and verify an encrypted recovery file and preserve all existing Render secrets and database settings. Build with `pip install -r requirements-postgres.txt` for Neon or `pip install -r requirements.txt` for private persistent SQLite. Keep the existing one-worker start command.
+No additional server secrets or runtime dependencies are required. Before upgrading, pause writers, download and verify an encrypted recovery file and preserve all existing Render secrets and database settings. Build with `pip install -r requirements-postgres.txt` for Neon or `pip install -r requirements.txt` for private persistent SQLite. Keep the existing one-worker start command. Preserve SX_ANALYST, SX_VIEWER, SX_COLLECTOR, SX_POSTGRES_URL, account settings, recovery keys and any configured integrations. Confirm the trusted proxy forwards HTTPS, and avoid logging request bodies or credentials.
 
 ```bash
 gunicorn --no-control-socket --workers 1 --bind 0.0.0.0:$PORT 'app:create_app()'

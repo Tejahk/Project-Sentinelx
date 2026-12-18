@@ -59,7 +59,8 @@ async function loadFeeds() {
   docs.target='_blank'
   docs.rel='noopener noreferrer'
   guide.append(chips,docs)
-  const focused=document.activeElement.dataset.feed
+  const focused=document.activeElement.dataset?.feed
+  const scrollLeft=$('feedTable')?.querySelector('.scroll')?.scrollLeft || 0
   root.replaceChildren(stats(badge('Sources',rows.length),badge('Accepted',sum('accepted')),
     badge('File duplicates',sum('duplicates')),badge('Lines skipped',sum('rejected'),'Medium')),box,guide)
   table('feedTable',['Source','Sensor','Last status','Accepted','Duplicates','Skipped','Last contact'],
@@ -75,6 +76,7 @@ async function loadFeeds() {
       return [sourceNames[r.source],hunt,node('b',state,['ok','Batch received'].includes(state)?'':'Medium'),
         r.accepted,r.duplicates,r.rejected,r.seen?stamp(r.seen):'Never']
     }), 'No imports yet. Send a masked batch or register a Windows collector.')
+  if (scrollLeft && grid.firstChild) grid.firstChild.scrollLeft=scrollLeft
   if (focused) [...grid.querySelectorAll('button')].find(b=>b.dataset.feed===focused)?.focus({preventScroll:true})
   const online=devices.filter(d=>d.seen>=now-90 && d.health==='ok').length
   $('clock').classList.toggle('degraded',!online || online!==devices.length)
@@ -98,10 +100,15 @@ async function loadLab(selectedRun, message) {
     title.prepend(symbol(s.name.includes('web')?'intel':s.name.includes('PowerShell')?'endpoints':'Incident'))
     card.append(node('small',s.technique+'   ·   '+s.count+' events'),title,node('p',s.description),
       node('small','Expected · '+s.expected))
-    if (role==='analyst') card.append(button('Run simulation',async ()=>{
-      const result=await api(scoped('lab'),'POST',{scenario:s.name})
-      await loadLab(result.run,'Run recorded · '+s.name)
-    }))
+    if (role==='analyst') {
+      const launch=button('Run simulation',async ()=>{
+        const result=await api(scoped('lab'),'POST',{scenario:s.name})
+        await loadLab(result.run,'Run recorded · '+s.name)
+      })
+      launch.setAttribute('aria-label','Run simulation · '+s.name)
+      launch.disabled=runs.length>=25
+      card.append(launch)
+    }
     cards.append(card)
   }
   const history=panel('Observed results',runs.length+' / 25 active runs · '+(admin?'Reset permanently removes this run and its cases. Audit entries remain.':'Only named admins can reset runs.'))
@@ -122,9 +129,11 @@ async function loadLab(selectedRun, message) {
     const lines=node('div','','chips')
     for (const a of r.observed) lines.append(button('#'+a.id+' · '+a.rule,()=>openCase(a.id)))
     if (!r.observed.length) lines.append(node('small','No incidents observed. Review configured thresholds.'))
+    const actions=node('div','','chips')
+    actions.append(graphButton)
     row.append(node('small',stamp(r.started)+' · '+r.run.slice(0,8)+' · '+r.event_count+' events'),
-      node('h3',r.scenario),node('b',hit?'Expected detection observed':'Expected detection absent',hit?'':'Medium'),lines,graphButton)
-    if (admin) row.append(button('Reset run',async ()=>{
+      node('h3',r.scenario),node('b',hit?'Expected detection observed':'Expected detection absent',hit?'':'Medium'),lines,actions)
+    if (admin) actions.append(button('Reset run',async ()=>{
       if (!confirm('Remove only simulation '+r.run.slice(0,8)+' and its cases, notes and approvals?')) return
       await api(scoped('lab/reset'),'POST',{run:r.run})
       await loadLab(null,'Run reset')
@@ -201,6 +210,7 @@ async function loadBuilder(selectedName, message='') {
     name.pattern='[A-Za-z0-9][A-Za-z0-9 _.\\-]{0,39}'
     name.readOnly=!!active
     name.placeholder='Name this detection'
+    name.title='Start with a letter or digit. Use letters, digits, spaces, dots, underscores or hyphens.'
     const enabled=control(heading,'State',['Enabled','Disabled'],spec.enabled?'Enabled':'Disabled')
     const mode=control(heading,'Combine groups',['AND','OR'],spec.groups.mode)
     form.append(heading)
@@ -213,7 +223,7 @@ async function loadBuilder(selectedName, message='') {
       section.append(node('legend','Group '+(i+1)))
       const tools=node('div','','groupTools')
       const join=control(tools,'Match conditions',['AND','OR'],g.mode)
-      join.onchange=()=>{g.mode=join.value}
+      join.oninput=()=>{g.mode=join.value}
       if (spec.groups.items.length>1) tools.append(button('Remove group',()=>{spec.groups.items.splice(i,1);draw(spec)}))
       section.append(tools)
       for (const [j,c] of g.items.entries()) {
@@ -222,13 +232,17 @@ async function loadBuilder(selectedName, message='') {
         const op=control(row,'Operator',meta.operators[c.field],c.op)
         const numeric=['event_id','port','http_status'].includes(c.field)
         const input=control(row,'Value',meta.options[c.field],c.value,numeric?'number':'text')
+        if (numeric) {
+          input.min=c.field==='http_status'?100:1
+          input.max=c.field==='http_status'?599:65535
+        }
         field.onchange=()=>{
           c.field=field.value
           c.op='is'
           c.value=meta.options[c.field]?.[0] ?? ''
           draw(spec)
         }
-        op.onchange=()=>{c.op=op.value}
+        op.oninput=()=>{c.op=op.value}
         input.oninput=()=>{c.value=numeric?input.valueAsNumber:input.value}
         const remove=button('Remove',()=>{g.items.splice(j,1);draw(spec)})
         remove.disabled=g.items.length===1
@@ -248,10 +262,10 @@ async function loadBuilder(selectedName, message='') {
       field.max=max
       return field
     }
-    const threshold=number('Threshold',spec.threshold,50)
+    const threshold=number('Threshold (1–50)',spec.threshold,50)
     const seconds=number('Window (seconds)',spec.seconds,86400)
     const severity=control(settings,'Severity',['Medium','High'],spec.severity)
-    const risk=number('Risk score',spec.risk,100)
+    const risk=number('Risk score (1–100)',spec.risk,100)
     const technique=control(settings,'MITRE ATT&CK',meta.techniques,spec.technique)
     // Keep text edits when an adjacent condition is added or removed.
     function sync() {
@@ -259,11 +273,12 @@ async function loadBuilder(selectedName, message='') {
         threshold:threshold.valueAsNumber,seconds:seconds.valueAsNumber,severity:severity.value,
         risk:risk.valueAsNumber,technique:technique.value})
       spec.groups.mode=mode.value
+      json.value=JSON.stringify(spec,null,2)
       preview.replaceChildren()
     }
     form.oninput=sync
     const commands=node('div','','chips')
-    form.append(settings,commands)
+    form.append(node('h3','Correlation and scoring'),settings,commands)
     async function validate() {
       if (!form.reportValidity()) return null
       return api(scoped('builder/preview'),'POST',spec)
@@ -288,7 +303,8 @@ async function loadBuilder(selectedName, message='') {
       const result=await api(scoped('builder'),'PATCH',{rule:spec,version:active?.version || 0})
       await loadBuilder(spec.name,'Saved '+spec.name+' · v'+result.version)
     })
-    transfer.replaceChildren(node('summary','JSON import and export'),json)
+    transfer.replaceChildren(node('summary','JSON import and export'),
+      node('small','Form edits replace the JSON below. Validate imported JSON before saving the draft.'),json)
     json.readOnly=role!=='analyst'
     json.value=JSON.stringify(spec,null,2)
     if (role==='analyst') transfer.append(button('Validate and load JSON',async ()=>{

@@ -1,4 +1,5 @@
 """Shared event projection and authenticated, already masked live batches."""
+from ipaddress import IPv6Address
 import re
 import time
 
@@ -41,7 +42,7 @@ def validate(source, row, now):
 
 
 def batch(conn, data):
-    from detection import normalize, store_event
+    from detection import store_event
     if set(data) != {'source','sensor','events','rejected'}:
         abort(400)
     source, sensor, rows, rejected = (data[k] for k in ('source','sensor','events','rejected'))
@@ -60,9 +61,16 @@ def batch(conn, data):
                 abort(409)
         for row in rows:
             identity = source,sensor,row['id']
-            if conn.execute('SELECT 1 FROM origins WHERE source=? AND sensor=? AND fingerprint=?',identity).fetchone():
+            ip = str(IPv6Address(row['ip']))
+            prior = conn.execute("""SELECT e.ts,e.kind,e.ip,e.account,o.http_status
+                FROM origins o JOIN events e ON e.id=o.event
+                WHERE o.source=? AND o.sensor=? AND o.fingerprint=?""",identity).fetchone()
+            if prior:
+                # Idempotence only applies to an exact replay of the normalized evidence.
+                if (prior['ts'],prior['kind'],prior['ip'],prior['account'],prior['http_status']) != (
+                        row['ts'],row['kind'],ip,row['account'],row['http_status']):
+                    abort(409)
                 continue
-            ip = normalize(dict(kind='success', simulated=False, account='masked', ip=row['ip']))[2]
             store_event(conn,(False,row['kind'],ip,row['account'],None),row['ts'],
                         (*identity,now,row['http_status'],None))
             accepted += 1

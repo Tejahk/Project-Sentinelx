@@ -75,6 +75,13 @@ const graph = (() => {
     const source = $('graphSource').value
     const events = data.events.filter(e=>!source || e.source===source).filter(e=>!filter || (filter==='free' ? !e.alerts.length :
       e.alerts.some(id=>cases.get(id)?.severity===filter))).slice(0,16)
+    // Bound the quadratic layout even when many rule revisions share evidence.
+    const linked=new Set(events.flatMap(e=>e.alerts).filter(id=>!filter || cases.get(id)?.severity===filter))
+    const visible=new Set([...linked].sort((a,b)=>Number(cases.get(b)?.severity==='High')-
+      Number(cases.get(a)?.severity==='High') || b-a).slice(0,24))
+    $('graphLimit').hidden=linked.size<=visible.size
+    $('graphLimit').textContent=linked.size>visible.size ?
+      'Showing 24 of '+linked.size+' incidents, high severity first. Select an event for all linked cases.' : ''
     for (const e of events) {
       const event = add('Event',e.id,e)
       function link(other) {
@@ -87,7 +94,7 @@ const graph = (() => {
       if (e.account) link(add('Account',e.account))
       for (const id of e.alerts) {
         const a = cases.get(id)
-        if (a && (!filter || a.severity===filter)) link(add('Incident',id,a))
+        if (a && visible.has(id)) link(add('Incident',id,a))
       }
     }
     $('graphScope').textContent = (stream==='1'?'Simulated':'Live')+' · '+events.length+' recent events'
@@ -337,6 +344,7 @@ const graph = (() => {
     data=stream=signature=focus=layer=drag=null
     nodes.clear()
     edges=[]
+    $('graphLimit').hidden=true
     $('graphSource').value=$('graphFilter').value=''
     $('network').replaceChildren()
     for (const id of ['focusContent','graphScope','graphSize','focusKind']) $(id).replaceChildren()

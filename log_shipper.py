@@ -85,9 +85,14 @@ def mask(source, line, year, key, offset):
         return hmac.new(key,text.encode(),'sha256').hexdigest()
 
     if not address.startswith('host:'):
-        address = str(ipaddress.ip_address(address))
+        addr = ipaddress.ip_address(address)
+        address = str(getattr(addr,'ipv4_mapped',None) or addr)
     ident = digest('ip:'+address)
-    return dict(id=digest(f'line:{offset}:{line}'), ts=ts, kind=kind, http_status=status,
+    # Preserve existing IDs for formats with an explicit year.
+    identity = f'line:{offset}:{line}'
+    if source in ('syslog','linux') and ' ' in SYSLOG.fullmatch(line).group(1):
+        identity = f'{year}:{identity}'
+    return dict(id=digest(identity), ts=ts, kind=kind, http_status=status,
                 ip='fd00'+''.join(':'+ident[i:i+4] for i in range(0,28,4)),
                 account='u-'+digest('user:'+account)[:32] if account else None)
 

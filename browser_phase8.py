@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -82,6 +84,8 @@ def exercise(page, password, mobile):
     click('#builder button:has-text("Add group")')
     page.locator('#builder fieldset').nth(1).get_by_label('Field').select_option('source')
     page.locator('#builder fieldset').nth(1).get_by_label('Value').select_option('linux')
+    draft=json.loads(page.input_value('#builder textarea'))
+    assert draft['name']==name and draft['groups']['items'][1]['items'][0]['value']=='linux'
     click('#builder button:has-text("Preview matches")')
     assert page.locator('#builder .preview details').count()==3
     click('#builder .primary')
@@ -120,7 +124,71 @@ def exercise(page, password, mobile):
     tab('lab')
     click('#lab button:has-text("Reset run")')
     assert 'No simulations recorded' in page.inner_text('#lab')
+    if mobile:
+        # Two threshold-one rules over sixteen distinct synthetic accounts.
+        tab('builder')
+        for i in range(2):
+            click('#builder button:has-text("New draft")')
+            page.get_by_label('Rule name').fill('Dense '+str(i))
+            page.get_by_label('Threshold').fill('1')
+            click('#builder .primary')
+        page.evaluate('''async () => {
+          for (let i=1;i<=16;i++) await api('events','POST',{
+            kind:'failure',simulated:true,ip:'192.0.2.'+i,account:'training'+i})
+        }''')
+        tab('overview')
+        page.wait_for_selector('#graphLimit')
+        assert page.locator('#network [data-kind=Incident]').count()==24
+        assert '32 incidents' in page.inner_text('#graphLimit')
+        page.locator('#network [data-kind=Event]').last.press('Enter')
+        assert page.locator('#focusContent details button').count()==2
     print('Mobile passed' if mobile else 'Desktop passed')
+
+
+def verify_recovery(browser, directory, env):
+    # Only the temporary server created below is ever opened or modified.
+    page = browser.new_page()
+    page.on('dialog', lambda dialog: dialog.accept())
+    page.goto('https://localhost:8598/assets/recovery.html')
+    password = secrets.token_hex(32)
+
+    def authenticate(value):
+        page.fill('#operator', env['SX_BACKUP_TOKEN'])
+        page.fill('#password', value)
+
+    def export(name):
+        authenticate(password)
+        with page.expect_download() as download:
+            page.click('#backup')
+        path = Path(directory) / (name+'.sx')
+        download.value.save_as(path)
+        raw = path.read_bytes()
+        assert raw.startswith(b'SX01') and b'SQLite format' not in raw and b'demo-linux' not in raw
+        return path
+
+    with closing(sqlite3.connect(Path(directory)/'db')) as db:
+        def counts():
+            return [db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
+                    for table in ('feeds','origins','revisions','lab_runs','alerts')]
+        before = counts()
+        assert all(before)
+        target = export('phase8')
+        with db:
+            db.execute('DELETE FROM revisions')
+            db.execute('DELETE FROM feeds')
+        guard = export('safety')
+        page.set_input_files('#current',guard)
+        page.set_input_files('#target',target)
+        authenticate(secrets.token_hex(32))
+        page.click('#restore')
+        page.wait_for_selector('text=Check files')
+        assert counts()[0]==0
+        authenticate(password)
+        page.click('#restore')
+        page.wait_for_selector('text=Restore committed')
+        assert counts()==before
+    page.close()
+    print('Phase 8 encrypted restore passed')
 
 
 def main():
@@ -131,7 +199,7 @@ def main():
                         '-keyout',key,'-out',cert],check=True,capture_output=True)
         env={k:v for k,v in os.environ.items() if not k.startswith('SX_')}
         password=secrets.token_hex(24)
-        env.update({'SX_'+k:secrets.token_hex(32) for k in ('COLLECTOR','ANALYST','VIEWER','MASK_KEY')},
+        env.update({'SX_'+k:secrets.token_hex(32) for k in ('COLLECTOR','ANALYST','VIEWER','MASK_KEY','BACKUP_TOKEN','BACKUP_KEY')},
                    SX_DB=d+'/db',SSL_CERT_FILE=cert,SX_USERS=json.dumps({'lead':dict(
                        role='admin',hash=generate_password_hash(password))}))
         server=subprocess.Popen(['.venv/bin/gunicorn','--no-control-socket','--certfile',cert,
@@ -158,6 +226,7 @@ def main():
                 page=browser.new_page(viewport=dict(width=390 if mobile else 1512,height=844 if mobile else 1000))
                 exercise(page,password,mobile)
                 page.close()
+            verify_recovery(browser,d,env)
             browser.close()
         finally:
             server.terminate()

@@ -114,7 +114,7 @@ def install(app, db):
 
     @app.after_request
     def schedule(response):
-        if request.endpoint in ('windows','submit') and response.status_code < 300:
+        if request.endpoint in ('windows','submit','batch') and response.status_code < 300:
             pending.set()
             wake()
         return response

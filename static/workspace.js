@@ -61,7 +61,11 @@ function table(target, columns, rows, message) {
   const body = grid.createTBody()
   for (const cells of rows) {
     const row = body.insertRow()
-    for (const value of cells) row.insertCell().append(value ?? '—')
+    cells.forEach((value,index)=>{
+      const cell=row.insertCell()
+      if (target==='feedTable') cell.dataset.label=columns[index]
+      cell.append(value ?? '—')
+    })
   }
   const scroll = node('div','','scroll')
   scroll.append(grid)

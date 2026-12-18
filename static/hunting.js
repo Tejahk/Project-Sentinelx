@@ -16,8 +16,8 @@ function evidenceRow(e) {
     node('span',e.hostname || e.ip))
   if (e.source) summary.append(node('small',sourceNames[e.source]))
   line.append(summary)
-  line.append(node('p', [e.simulated ? 'Simulated' : 'Live', e.hostname ? 'Masked source' : 'Source',
-    e.ip, e.account || (e.port ? 'Port '+e.port : e.http_status ? 'HTTP '+e.http_status : '')].join(' · ')))
+  line.append(node('p', [e.simulated ? 'Simulated' : 'Live', e.hostname && !e.simulated ? 'Masked source' : 'Source',
+    e.ip, e.account, e.port && 'Port '+e.port, e.http_status && 'HTTP '+e.http_status].filter(Boolean).join(' · ')))
   if (e.event_id) line.append(node('p', (e.event_id === 4104 ? 'PowerShell ' : 'Security ') + e.event_id + ' · Record ' + e.record_id +
     ([4624,4625].includes(e.event_id) ? ' · Logon type ' + e.logon_type : '') + ' · ' + e.occurred + ' · Received ' + stamp(e.received)))
   for (const id of e.alerts || []) {

@@ -203,6 +203,9 @@ def create_app():
 
     @app.post('/api/ingest')
     def batch():
+        # This route only accepts live telemetry. Never silently ignore a simulation flag.
+        if request.args:
+            abort(400)
         return sources.batch(db(),payload())
 
     @app.get('/api/builder')

@@ -231,3 +231,100 @@ class Phase8(unittest.TestCase):
                             ('json','[]'),('json','{"kind":"failure","ts":1,"ip":"192.0.2.1"}')]:
             with self.assertRaises((ValueError,KeyError)):
                 mask(source,line,2025,self.key,0)
+
+    def test_batch_notification_wakeup_and_privacy(self):
+        import threading
+        workers = []
+        def track(**options):
+            thread = threading.Thread(**options)
+            workers.append(thread)
+            return thread
+
+        def finish():
+            # Keep the isolated schema and the webhook mock alive until the queue drains.
+            for worker in workers:
+                worker.join(5)
+                self.assertFalse(worker.is_alive())
+
+        threads = self.enterContext(patch('dispatch.threading',wraps=threading))
+        threads.Thread.side_effect = track
+        with patch.dict(os.environ, SX_WEBHOOK_URL='https://example.invalid'), \
+                patch('dispatch.webhook') as webhook:
+            self.client = create_app().test_client()
+            self.analyst = self.login('alex')
+            self.viewer = self.login('guest')
+            self.assertEqual(self.run_lab('Brute force').status_code,201)
+            self.assertFalse(webhook.called)
+            rows = [self.event(i) for i in range(5)]
+            self.assertEqual(self.send(rows).json['accepted'],5)
+            finish()
+            self.assertEqual(self.get('health')['deliveries'],[dict(channel='Webhook',state='Sent',total=1)])
+            self.assertEqual(self.send(rows).json['duplicates'],5)
+            finish()
+            webhook.assert_called_once()
+            message = webhook.call_args.args[0]
+            self.assertIn('Live high-severity incident',message)
+            for private in ('lab-1',rows[0]['ip'],rows[0]['account'],'protected'):
+                self.assertNotIn(private,message)
+
+    def test_replay_conflict_and_stream_guard(self):
+        row = self.event()
+        self.assertEqual(self.send([row]).status_code,200)
+        self.assertEqual(self.send([self.event(2),row | {'kind':'success'}]).status_code,409)
+        body = dict(source='json',sensor='lab-1',events=[self.event(3)],rejected=0)
+        response = self.client.post('/api/ingest?simulated=1',base_url='https://localhost',
+                                    headers=self.collector,json=body)
+        self.assertEqual(response.status_code,400)
+        self.assertEqual(self.get('dashboard')['total'],1)
+        self.assertEqual(self.get('dashboard',1)['total'],0)
+
+    def test_same_classic_line_in_different_years(self):
+        line='Jan  1 00:00:00 host daemon: event'
+        rows=[mask('syslog',line,year,self.key,0) for year in (2023,2024)]
+        self.assertEqual(self.send(rows,'syslog').json['accepted'],2)
+        self.assertEqual(self.send(rows,'syslog').json['duplicates'],2)
+
+    def test_upgrade_preserves_phase7_cases(self):
+        # setUp isolates SQLite paths and selects only disposable local PG schemas.
+        import sqlite3
+        for i in range(3):
+            self.client.post('/api/events', headers=self.admin,
+                json=dict(kind='failure',ip='192.0.2.5',account='training',simulated=True))
+        before = self.get('dashboard',1)
+        self.assertEqual(len(before['alerts']),1)
+        if os.getenv('SX_POSTGRES_URL'):
+            from postgres import Database
+            db = Database(os.environ['SX_POSTGRES_URL'])
+        else:
+            db = sqlite3.connect(os.environ['SX_DB'])
+        try:
+            with db:
+                db.execute('DROP INDEX stream_time')
+                for table in ('origins','revisions','feeds','lab_runs'):
+                    db.execute('DROP TABLE '+table)
+        finally:
+            db.close()
+        create_app()
+        create_app()
+        after = self.get('dashboard',1)
+        self.assertEqual(after['events'],before['events'])
+        self.assertEqual(after['alerts'],before['alerts'])
+        self.assertEqual(self.send([self.event()]).json['accepted'],1)
+        self.assertEqual(self.save(rule()).status_code,200)
+        self.assertEqual(self.run_lab('Unusual login').status_code,201)
+
+    def test_limits_and_masking(self):
+        address = '192.0.2.44'
+        def masked(ip):
+            return mask('json',json.dumps(dict(ts=self.now,kind='system',ip=ip)),None,self.key,0)
+        self.assertEqual(masked(address)['ip'],masked('::ffff:'+address)['ip'])
+        self.assertNotIn(address,str(masked(address)))
+        for index in range(20):
+            self.assertEqual(self.save(rule()|dict(name='Local '+str(index))).status_code,200)
+        self.assertEqual(self.save(rule()).status_code,409)
+        self.assertEqual(self.save(rule()|dict(name='Local 0',enabled=False),1).status_code,200)
+        self.assertEqual(self.send([self.event(i) for i in range(16)]).json['accepted'],16)
+        self.assertEqual(self.send([self.event(i) for i in range(16)]).json['duplicates'],16)
+        hits=[a for a in self.get('dashboard')['alerts'] if a['rule'].startswith('Custom')]
+        self.assertEqual(len(hits),19)
+        self.assertTrue(all(a['hits']==15 for a in hits))

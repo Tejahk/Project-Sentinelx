@@ -36,7 +36,7 @@ def number(value):
 
 
 def incident(conn, sim, aid):
-    row = conn.execute("""SELECT a.*,e.kind,e.simulated,COALESCE(p.priority,
+    row = conn.execute("""SELECT a.*,e.kind,COALESCE(p.priority,
             CASE a.severity WHEN 'High' THEN 'P2' ELSE 'P3' END) priority,
             f.risk,f.hits,f.technique FROM alerts a JOIN events e ON e.id=a.event
             LEFT JOIN case_priority p ON p.alert=a.id LEFT JOIN findings f ON f.alert=a.id
@@ -127,14 +127,14 @@ def install(app, db, payload):
     # Bind it to the case and exact evidence, without retaining the event data.
     briefings = OrderedDict()
 
-    def signature(case, events):
+    def signature(sim, case, events):
         digest = hashlib.sha256()
         for event in events:
             digest.update(json.dumps(event, sort_keys=True).encode())
-        return case['simulated'], case['id'], case['rule'], digest.digest()
+        return sim, case['id'], case['rule'], digest.digest()
 
     def report_guidance(case):
-        key = signature(case, case['evidence'])
+        key = signature(case['simulated'], case, case['evidence'])
         with providers.lock:
             result = briefings.get(key)
             if result and 0 <= time.time() - result['checked'] < 900:
@@ -158,7 +158,7 @@ def install(app, db, payload):
         with conn:
             audit(conn, sim, 'Incident analysis · ' + guidance['status'], case['id'])
         if guidance['status'] == 'Available':
-            key = signature(case, events)
+            key = signature(sim, case, events)
             with providers.lock:
                 briefings[key] = guidance
                 briefings.move_to_end(key)

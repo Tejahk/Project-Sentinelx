@@ -71,9 +71,28 @@ class InvestigationReports(unittest.TestCase):
             r = self.client.post('/api/copilot?simulated=1', json=dict(alert=1, ai=True), headers=self.analyst)
             self.assertEqual(r.json['guidance']['status'], 'Available')
             data = self.pdf(1)
-            self.assertIn(b'AI guidance  /  Unverified', data)
+            self.assertIn(b'AI guidance / Unverified', data)
             self.assertIn(b'Verify access.', data)
             self.assertNotIn(b'AI guidance', self.pdf(2))
             self.seed(start=start+6)
             self.assertNotIn(b'AI guidance', self.pdf(1))
             call.assert_called_once()
+
+    def test_long_guidance_repeats_boundary_and_expires(self):
+        self.seed()
+        # Unicode escapes force continuation pages even at the provider's size limit.
+        guidance = dict(status='Available', provider='Gemini', checked=int(time.time()),
+                        result='文'*1390+' finished')
+        providers = self.client.application.extensions['providers']
+        with patch.object(providers, 'advice', return_value=guidance):
+            reply = self.client.post('/api/copilot?simulated=1', headers=self.analyst,
+                                     json=dict(alert=1, ai=True))
+        self.assertEqual(reply.status_code, 200)
+        data = self.pdf(1)
+        pages = [part for part in data.split(b'endstream') if b'CONFIDENTIAL' in part]
+        advice_pages = [page for page in pages if b'u6587' in page or b'finished' in page]
+        self.assertGreaterEqual(len(advice_pages), 2)
+        self.assertTrue(all(b'AI guidance / Unverified' in page for page in advice_pages))
+        self.assertIn(b'finished', advice_pages[-1])
+        with patch('response.time.time', return_value=guidance['checked']+900):
+            self.assertNotIn(b'AI guidance', self.pdf(1))

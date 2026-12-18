@@ -143,7 +143,7 @@ def band(items, widths, prominent=False):
 def ledger(headers, widths, rows):
     data = [[para(label, 8, '#FFFFFF', True) for label in headers]]
     for values in rows:
-        data.append([para(value, 8.6, INK if i else NAVY, i==0) for i,value in enumerate(values)])
+        data.append([para(value, 8.6, INK if i else NAVY, i==0 and len(headers)>1) for i,value in enumerate(values)])
     return LongTable(data, colWidths=[*widths, BODY-sum(widths)], repeatRows=1, splitInRow=1,
                      style=TableStyle([
                          ('BACKGROUND',(0,0),(-1,0),HexColor(NAVY)),
@@ -237,8 +237,9 @@ def render(output, case, report_id, generated, analyst, guidance):
         story.append(para('No prior case activity recorded.',9,MUTED))
 
     if guidance:
-        section('AI guidance  /  Unverified', 110)
-        story.extend([para(f"{guidance['provider']} · {utc(guidance['checked'])} UTC · "
-                           'Advisory only. Verify independently.',9,'#8A4C00',True),
-                      Spacer(1,6),para(guidance['result'])])
+        # Keep the trust boundary visible even on continuation pages.
+        section('Copilot advisory', 110)
+        label = (f"AI guidance / Unverified · {guidance['provider']} · "
+                 f"{utc(guidance['checked'])} UTC · Verify independently.")
+        story.append(ledger([label], [], [(guidance['result'],)]))
     doc.build(story, onFirstPage=page, onLaterPages=page)

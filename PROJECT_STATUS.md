@@ -121,3 +121,8 @@
 - response.py binds successful Copilot advice to the incident, stream and evidence digest. Advice is unverified, optional and worker-local for up to 15 minutes. No external request during export. Use CSV for text outside the PDF character set.
 - test_reports.py covers access, privacy, pagination, literal markup, export IDs and advice isolation. All 78 tests passed on SQLite and again with local PostgreSQL. Provider responses mocked. No production access.
 - README.md and docs/reports include simulated samples and font license. Rendered and checked the three-event open case (one page) and 86-event resolved case (four pages). Pending PR review. No deployment changes required.
+
+## PR #13 release review
+- incident_pdf.py repeats the unverified AI label, provider and UTC check time on continuation pages. response.py uses the authorized stream for the guidance cache without altering the SOAR fingerprint. Confirmed a pre-PR dry run expired incorrectly before the fix and executed after it.
+- test_reports.py and test_response.py cover multipage guidance, expiry, pending approval compatibility, stream checks and replay. All 80 tests passed on SQLite and again with local PostgreSQL. AI responses mocked.
+- Visually reviewed both simulated PDF samples. Compared exported case fields, timestamps and evidence with local API data. Checked identifier masking, long notes and advisory pagination. No remaining release blocker found locally. Production untested. No merge or deployment.

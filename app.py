@@ -342,7 +342,13 @@ def create_app():
             fmt = request.args.get('format','json')
             if fmt not in ('json','csv','pdf'):
                 abort(400)
-            workspace.audit(conn, item['simulated'], 'Incident report exported · ' + fmt, aid)
+            report_id = reports.identifier(item) if fmt == 'pdf' else None
+            action = 'Incident report exported · ' + fmt
+            workspace.audit(conn, item['simulated'], action + (' · '+report_id if report_id else ''), aid)
+        if fmt == 'pdf':
+            analyst = g.username + ' · ' + g.role if 'username' in g else 'Shared analyst token'
+            return reports.export(item, fmt, report_id=report_id, analyst=analyst,
+                                  guidance=app.extensions['report_guidance'](item))
         if fmt != 'json':
             return reports.export(item, fmt)
         return item

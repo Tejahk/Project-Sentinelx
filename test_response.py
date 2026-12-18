@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import response
 from app import create_app
 from test_support import isolate
 from intelligence import Providers, Quota
@@ -105,6 +106,22 @@ class ResponseTests(unittest.TestCase):
         case = self.case()
         self.assertEqual((case['priority'],case['status'],len(case['notes'])),('P1','Investigating',1))
         self.assertEqual(len(self.client.get('/api/activity?simulated=1',headers=self.viewer).json['entries']),2)
+
+    def test_pending_approval_from_before_pdf_upgrade(self):
+        # The pre-upgrade SOAR fingerprint did not include the stream projection.
+        incident = response.incident
+
+        def prior_case(conn, sim, aid):
+            case = incident(conn, sim, aid)
+            case.pop('simulated', None)
+            return case
+
+        with patch.object(response, 'incident', prior_case):
+            run = self.post('playbooks', dict(alert=1, playbook='triage')).json['id']
+        approve = dict(run=run, decision='approve')
+        self.assertEqual(self.post('playbooks', approve, 0).status_code, 404)
+        self.assertEqual(self.post('playbooks', approve).json['state'], 'Executed')
+        self.assertEqual(self.post('playbooks', approve).status_code, 409)
 
     def test_stale_cancelled_and_expired(self):
         for reason in ('cancel','changed','expired'):

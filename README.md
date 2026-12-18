@@ -50,6 +50,23 @@ Use lowercase usernames (1–32 characters, starting with a letter). Include at 
 
 `POST /api/login` accepts JSON with `username` and `password`. Use the returned bearer token in memory. `POST /api/logout` revokes it. Named sessions expire after one hour or worker restart. A sixth login replaces the oldest session for that account. Authenticated logout remains available when rate limited. Login is limited to 8 attempts per peer and 40 total per minute. Authenticated APIs allow 300 requests per principal per minute, device ingestion 180 per device. Limits and sessions are process-local. Retain edge throttling, especially behind shared proxies.
 
+### Neon startup diagnostics on Render
+
+Build with `pip install -r requirements-postgres.txt`. Keep the direct Neon connection string only in the Render secret `SX_POSTGRES_URL`. Use the hostname from the Neon dashboard and retain channel binding settings. Remote connections enforce `verify-full` and default to system CA roots. Never disable certificate verification.
+
+For sleeping compute, the default connection timeout is 12 seconds per address. An explicit `connect_timeout` takes precedence. At startup only, a timeout or server-starting error within the first six seconds gets one retry after one second, before any SQL runs. DNS and multiple addresses can extend total startup time beyond a single timeout.
+
+In Render logs look for `PostgreSQL connection failed [PG_…]`. Share only the bracketed code. Never share connection URLs, credentials or full logs.
+
+| Code | Check |
+|---|---|
+| PG_TLS | Certificate chain, trusted CA and original hostname |
+| PG_AUTH | Neon role, password encoding, access policy and channel binding |
+| PG_DNS / PG_NETWORK | Endpoint spelling, resolver, routing and port |
+| PG_TIMEOUT / PG_STARTING | Compute state and explicit timeout. Remove an overly short timeout to use the default |
+| PG_CONFIG / PG_DATABASE | Connection string syntax, supported options and database name |
+| PG_CONNECT | Other driver failure. Check Neon service status and project availability |
+
 ### Operations and notifications
 
 - Command center separates streams. MTTD averages first matched evidence to server detection. MTTR averages detection to resolution for currently resolved cases. Reopening resets resolution time. Negative intervals from clock skew are excluded. Trends use 24 hourly detection buckets. Pre-upgrade cases lack reliable clocks and stay outside timing metrics and SLA. Severity includes historical cases.

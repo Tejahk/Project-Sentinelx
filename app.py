@@ -35,11 +35,11 @@ def create_app():
 
     url = os.getenv('SX_POSTGRES_URL')
 
-    def db():
+    def db(*, startup=False):
         if 'db' not in g:
             if url:
                 from postgres import Database
-                g.db = Database(url)
+                g.db = Database(url, startup=startup)
                 return g.db
             g.db = sqlite3.connect(path)
             g.db.row_factory = sqlite3.Row
@@ -52,7 +52,7 @@ def create_app():
             g.db.close()
 
     with app.app_context():
-        db().executescript(Path(__file__).with_name('schema.sql').read_text())
+        db(startup=True).executescript(Path(__file__).with_name('schema.sql').read_text())
 
     access = accounts.Access()
 

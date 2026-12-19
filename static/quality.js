@@ -111,7 +111,7 @@ function showQuality(report) {
       const sample=node('div',r.sample)
       sample.append(node('small',r.trace))
       const actual=node('b',r.outcome+(r.regression?' · Regression':''),r.outcome.startsWith('F')?'High':'')
-      return [target,sample,r.expected?'Threat':'Benign',actual,r.before||'—',r.reason]
+      return [target,sample,r.expected?'Threat':'Benign',actual,r.before||'N/A',r.reason]
     }),'No failures in this evaluation.')
   }
   failures.onchange()

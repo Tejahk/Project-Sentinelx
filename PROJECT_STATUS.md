@@ -159,3 +159,7 @@
 - Based on merged PR #16 (4429ce1). pages/demo.js and demo.css add an isolated Lab v1 benchmark with three synthetic window versions and a #quality entry point. README.md, docs/pages.md and docs/portfolio/quality-{1440,390}.png show the trade-off.
 - tools/check_pages.py --capture verified 84 decisions, metrics and coverage against Python, navigation, reset, prior workflows and static-only requests at 1440, 768, 390 and 320 px. Local SQLite suite passed 86/86.
 - Browser fixtures model these seven targets only. No production metrics or credentials. Pending review and separate approval for manual Pages publication.
+
+## Console styling review
+- Updated static/style.css, index.html, graph.js, operations.js, ui.js, workspace.js, quality.js and pages/demo.{css,js}. Fixed narrow mobile graph filters and simplified guidance. Updated docs/pages.md and captured [before and after](docs/ui/README.md).
+- Local checks passed. 86 unit tests, browser_phase8.py desktop/mobile and encrypted restore, tools/check_pages.py at 1440/768/390/320 px including network isolation. No backend or deployment changes. Awaiting PR review.

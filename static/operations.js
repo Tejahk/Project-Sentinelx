@@ -1,7 +1,7 @@
 function timing(data) {
   const {mttd, mttr, detected, resolved, trend} = data.metrics
-  $('arrivals').replaceChildren(spark(trend.map(t=>t.count),'incidents24',trend))
-  const duration = n => n == null ? '—' : n < 60 ? n+'s' : n < 3600 ? (n/60).toFixed(1)+'m' : (n/3600).toFixed(1)+'h'
+  $('arrivals').replaceChildren(spark(trend.map(t=>t.count),trend))
+  const duration = n => n == null ? 'N/A' : n < 60 ? n+'s' : n < 3600 ? (n/60).toFixed(1)+'m' : (n/3600).toFixed(1)+'h'
   const breached = data.alerts.filter(a=>a.sla==='Breached' && a.status!=='Resolved')
   $('timing').replaceChildren(node('b','MTTD  '+duration(mttd)),node('small',detected+' detections'),
     node('b','MTTR  '+duration(mttr)),node('small',resolved+' resolutions'),

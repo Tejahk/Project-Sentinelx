@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sentinel X · Operations</title><link rel="stylesheet" href="/assets/style.css">
-<header><button id="collapse" hidden aria-label="Toggle sidebar" aria-expanded="true">☰</button>
+<header><button id="collapse" hidden aria-label="Toggle sidebar" aria-expanded="true"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <strong class="brand"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path fill="#53f5c7" d="M1 4h11l9 12-6 7zm38 32H28l-9-12 6-7z"/><path fill="#23af96" d="M39 4H28l-7 9 6 7zM1 36h11l7-9-6-7z"/></svg>Sentinel <b>X</b></strong>
 <span>Security operations</span><small id="clock"></small><small id="identity"></small><button id="exit" hidden>Sign out</button></header>
 <main>
@@ -31,7 +31,7 @@
 <small>GOVERNANCE</small><button data-page="audit">Activity audit</button></nav>
 <div id="desk">
 <div class="bar" id="toolbar"><h1 id="heading">Command center</h1><select aria-label="Event source" id="source"><option value="1">Simulated events</option><option value="0">Live events</option></select>
-<button id="demo">Load sample logs</button><button id="refresh">↻ Refresh</button></div>
+<button id="demo">Load sample logs</button><button id="refresh"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg> Refresh</button></div>
 <div id="feedback" role="status"><small id="sync"></small><small id="busy" hidden>Updating…</small></div>
 <section id="endpoints" hidden><h2>Windows collectors · Live</h2><div id="health"></div><h2>System services</h2><small>Global configuration and last provider result on this worker</small><div id="services"></div>
 <h2>Notification delivery · Live</h2><div id="deliveries"></div>
@@ -52,11 +52,11 @@
 <small id="graphScope"></small>
 <select id="graphSource" aria-label="Graph log source"></select>
 <select id="graphFilter" aria-label="Filter graph evidence"><option value="">All evidence</option><option>High</option><option>Medium</option><option value="free">Unlinked events</option></select>
-<button id="expandGraph" aria-label="Expand graph" title="Expand graph">⛶</button></div>
+<button id="expandGraph" aria-label="Expand graph" title="Expand graph"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
 <div id="plot">
 <svg id="network" role="group" aria-label="Observed relationships. Tab to a node and press Enter to inspect. Pan with arrow keys."></svg>
 <p class="empty" id="graphEmpty"></p>
-<div id="camera"><button aria-label="Zoom in" id="zoomIn">+</button><button aria-label="Zoom out" id="zoomOut">−</button><button aria-label="Reset graph view" id="fitGraph" title="Reset graph view">⌖</button></div>
+<div id="camera"><button aria-label="Zoom in" id="zoomIn">+</button><button aria-label="Zoom out" id="zoomOut">−</button><button aria-label="Reset graph view" id="fitGraph" title="Reset graph view"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4m10 0h4M12 3v4m0 10v4M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14"/></svg></button></div>
 <small id="graphSize"></small></div>
 <small id="graphLimit" hidden role="status"></small><div id="legend"></div>
 </section>

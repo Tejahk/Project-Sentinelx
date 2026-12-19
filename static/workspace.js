@@ -65,7 +65,7 @@ function table(target, columns, rows, message) {
     cells.forEach((value,index)=>{
       const cell=row.insertCell()
       if (target==='feedTable') cell.dataset.label=columns[index]
-      cell.append(value ?? '—')
+      cell.append(value ?? 'N/A')
     })
   }
   const scroll = node('div','','scroll')

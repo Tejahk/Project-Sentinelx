@@ -104,11 +104,11 @@ async function refresh(background = false) {
     ['High severity · open',high.length,'Incident',series(high)],
     ['Resolved',resolved.length,'attack',series(resolved)]
   ]
-  $('metrics').replaceChildren(...stats.map(([title,value,icon,points],index)=>{
+  $('metrics').replaceChildren(...stats.map(([title,value,icon,points])=>{
     const tile=node('div','','metric')
     const label=node('span', title)
     label.prepend(symbol(icon,15))
-    tile.append(label,node('strong',value.toLocaleString()),spark(points,'m'+index))
+    tile.append(label,node('strong',value.toLocaleString()),spark(points))
     return tile
   }))
   const online = data.collectors.filter(c=>c.online && c.health==='ok').length

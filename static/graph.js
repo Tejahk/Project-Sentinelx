@@ -205,7 +205,7 @@ const graph = (() => {
       const active = a.id===focus || b.id===focus
       const related = a.neighbors.some(n=>n.id===focus)
       layer.append(svg('path',{d:'M'+a.x+' '+a.y+' Q'+midX+' '+midY+' '+b.x+' '+b.y,
-        fill:'none',stroke:b.color,'stroke-opacity':active ? .8 : related ? .32 : .15,'stroke-width':active?1.6:1.1}))
+        fill:'none',stroke:b.color,'stroke-opacity':active ? .85 : related ? .48 : .27,'stroke-width':active?1.6:1.1}))
     }
     // Reserve icon space first, then place the selected label before others.
     const ordered = [...nodes.values()].sort((a,b)=>Number(b.id===focus)-Number(a.id===focus))
@@ -226,9 +226,9 @@ const graph = (() => {
       g.append(title)
       const ring=(r,fill,opacity,stroke='none')=>svg('circle',{r,fill,'fill-opacity':opacity,stroke})
       if (chosen) {
-        g.append(ring(n.r+14,n.color,.08),ring(n.r+7,n.color,.1,n.color))
+        g.append(ring(n.r+5,'none',0,n.color))
       }
-      g.append(ring(n.r+4,n.color,.08),ring(n.r,'#0b181a',1),ring(n.r,n.color,n.r===6 ? .7 : .13,n.color))
+      g.append(ring(n.r,'#161b21',1),ring(n.r,n.color,n.r===6 ? .85 : .08,n.color))
       if (n.r>6) {
         const glyph=symbol(n.kind,n.r)
         glyph.setAttribute('x',-n.r/2)
@@ -405,17 +405,13 @@ const graph = (() => {
 })()
 
 // Every point represents a real hourly bucket, including zero-count hours.
-function spark(points,id,buckets) {
+function spark(points,buckets) {
   const w=buckets?440:115, h=buckets?85:36
   const chart=svg('svg',{viewBox:'0 0 '+w+' '+(buckets?h+26:h+4),role:'img',
     'aria-label':'Hourly counts over 24 hours: '+points.join(', ')})
-  const gradient=svg('linearGradient',{id,x1:0,y1:0,x2:0,y2:1})
-  gradient.append(svg('stop',{offset:0,'stop-color':'currentColor','stop-opacity':.32}),
-    svg('stop',{offset:1,'stop-color':'currentColor','stop-opacity':0}))
-  chart.append(gradient)
   const peak=Math.max(...points,1)
   const path=points.map((v,i)=>(i?'L':'M')+(i*(w-12)/23+6)+' '+(h-3-v*(h-9)/peak)).join(' ')
-  chart.append(svg('path',{d:path+' L'+(w-6)+' '+h+' L6 '+h+' Z',fill:'url(#'+id+')'}),
+  chart.append(svg('path',{d:path+' L'+(w-6)+' '+h+' L6 '+h+' Z',fill:'currentColor','fill-opacity':.08}),
     svg('path',{d:path,fill:'none',stroke:'currentColor','stroke-width':buckets?2:1.6,'stroke-linejoin':'round'}))
   points.forEach((v,i)=>{
     const px=i*(w-12)/23+6

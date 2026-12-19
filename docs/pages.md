@@ -21,7 +21,7 @@ After publication, open [Detection quality](https://tejahk.github.io/Project-Sen
 1. **Inspect v1.** The default 300-second window runs on entry. Expand the paced brute-force miss. Five attempts spaced 120 seconds apart span 480 seconds. Only three fit in one window.
 2. **Choose v2 and run the benchmark.** A 900-second window catches the slower attempts. Check the benign row of the confusion matrix. An approved VPN switch still looks like an unusual login.
 3. **Run v3.** Ten seconds eliminates those false alarms but loses five previously detected threats. Expand the PowerShell burst. Eight events spaced two seconds apart span fourteen seconds. Only six fit. Would better context about authorized activity help more than shortening every window?
-4. **Check coverage.** Rules count technique mappings, tests count labelled threat sequences, and caught counts true positives. A dash means untested. A zero in the last column means tested and missed.
+4. **Check coverage.** Rules count technique mappings, tests count labelled threat sequences, and caught counts true positives. N/A in the last column means untested. A zero in the last column means tested and missed.
 
 The demo recomputes one decision per sequence from Lab v1 counts and spacing. Each sequence has one correlation group and unique values for any distinct field. The browser compares illustrative window settings against v1, independent of the case queue. It never reads saved rules or activates changes. The [full analyzer](operations.md#detection-quality) can compare actual saved simulation revisions. Neither benchmark estimates production accuracy.
 

@@ -59,7 +59,7 @@ function addRun(index) {
   const rows=Array.from({length:spec.count},(_,i)=>({
     id:firstId+i, run:id, at:clock+i*14, host,
     ip:'192.0.2.'+(index===2?40+i:10+id),
-    account:index>4?'—':index===1?['river','quinn','sage'][i]:'analyst-'+(id+10),
+    account:index>4?'N/A':index===1?['river','quinn','sage'][i]:'analyst-'+(id+10),
     kind:spec.kind, port:index===6?[22,80,443,8080,8443][i]:null
   }))
   clock=rows.at(-1).at
@@ -120,8 +120,8 @@ function overview() {
     if(age<12) bins[11-age]++
   }
   const high=cases.filter(c=>c.severity==='High').length
-  return metrics()+`<div class="guide"><span>Select a node to trace its evidence or try a new scenario.</span>
-    ${btn('go:lab','Run a simulation →')}</div><div class="split">
+  return metrics()+`<div class="guide"><span>Select a graph node to inspect linked events.</span>
+    ${btn('go:lab','Run simulation')}</div><div class="split">
     <section><div class="bar"><h2>${icon('soar')}ThreatGraph</h2>
       <select id="scope" aria-label="Graph incident">${caseOptions()}</select></div>
       <div id="graph"></div>
@@ -134,7 +134,7 @@ function overview() {
     <svg class="chart" viewBox="0 0 360 90" role="img" aria-label="Event counts in five minute bins: ${bins.join(', ')}">
     ${bins.map((n,i)=>{
       const h=68*n/Math.max(1,...bins)
-      return `<rect x="${i*30+5}" y="${87-h}" width="20" height="${h||1}" rx="3"/><text x="${i*30+15}" y="${81-h}">${n||''}</text>`
+      return `<rect x="${i*30+5}" y="${87-h}" width="20" height="${h||1}" rx="1"/><text x="${i*30+15}" y="${81-h}">${n||''}</text>`
     }).join('')}</svg></section>
     <section><h2>Incident severity</h2><div class="ring">
     <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40"/>
@@ -163,7 +163,7 @@ function graph() {
   const positions=[[82,95],[558,95],[320,332]]
   const edges=[]
   fields.forEach(([field,type,shape],i)=>{
-    const values=[...new Set(rows.map(e=>e[field]))].filter(v=>v!=='—')
+    const values=[...new Set(rows.map(e=>e[field]))].filter(v=>v!=='N/A')
     values.forEach((label,j)=>{
       const [x,y]=positions[i]
       nodes.push({id:field+j,label,x,y:y+j*94,type,shape,rows:rows.filter(e=>e[field]===label)})
@@ -186,7 +186,7 @@ function graph() {
     ${nodes.map(n=>{
       const r=n===nodes[0]?30:n.type==='event'?14:21
       return `<g transform="translate(${n.x} ${n.y})" tabindex="0" role="button" data-action="node:${n.id}"
-        aria-label="${n.label}" class="vertex ${n.type} ${n===selected?'chosen':''}">
+        aria-label="${n.label}" aria-pressed="${n===selected}" class="vertex ${n.type} ${n===selected?'chosen':''}">
         <circle r="${r+7}" class="halo"/><circle r="${r}"/>
         <path transform="translate(-10 -10) scale(.83)" d="${icons[n.shape]}"/>
         <text y="${r+19}">${n.label}</text></g>`
@@ -204,7 +204,7 @@ function graph() {
   }
 }
 function advice() {
-  return `<aside><b>${icon('copilot')} AI guidance · Pre-generated</b><p>${current.advice}</p><small>Example only · No live AI</small></aside>`
+  return `<aside><b>${icon('copilot')} AI guidance · Pre-generated</b><p>${current.advice}</p></aside>`
 }
 
 function stream() {
@@ -280,7 +280,7 @@ function preview() {
     const groups=new Map()
     for(const e of c.events) {
       const value=e[rule.key]
-      if(e.kind!==rule.kind || value==='—') continue
+      if(e.kind!==rule.kind || value==='N/A') continue
       const group=(groups.get(value)||[]).filter(row=>e.at-row.at<=rule.window)
       group.push(e)
       groups.set(value,group)
@@ -364,7 +364,7 @@ function scoreboard() {
         'A short window separates approved activity spaced 15 seconds apart. It also splits paced threats and even some fast bursts.'
       ][revision]}</p></section>
     <section><h2>MITRE ATT&CK coverage</h2>
-      ${table(['ID','Rules','Tests','Caught'],coverage.map(([id,m,t,h])=>[id,m,t,t?h:'—']))}
+      ${table(['ID','Rules','Tests','Caught'],coverage.map(([id,m,t,h])=>[id,m,t,t?h:'N/A']))}
       <small>Mapped rules · threat sequences tested · threats detected</small></section></div>
     <section><h2>Decision review · ${counts.FP} false alarms · ${counts.FN} misses</h2>
     <p>Expand a sequence to inspect its threshold and expected label. Failures appear first.</p>

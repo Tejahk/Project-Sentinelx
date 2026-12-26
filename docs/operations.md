@@ -10,7 +10,7 @@ A single-node mini-SIEM for triaging Windows, Linux, syslog, web and structured 
 
 ## SOC workspace
 
-[Command center](phase7/after-desktop.png) · [Mobile](phase7/after-mobile.png) · [Investigation](phase7/after-incident.png) — screenshots use isolated simulation data.
+[Command center](screenshots/phase7/after-desktop.png) · [Mobile](screenshots/phase7/after-mobile.png) · [Investigation](screenshots/phase7/after-incident.png) — screenshots use isolated simulation data.
 
 Choose Live or Simulated in the command center. ThreatGraph displays up to 16 matching events from the latest 50 in that stream. Lines connect each event to its recorded source, account, endpoint when present, and incidents where it triggered detection or appears as evidence. Position and distance carry no geographic, routing or causal meaning. An absent link may simply fall outside the window.
 
@@ -22,15 +22,15 @@ Choose Live or Simulated in the command center. ThreatGraph displays up to 16 ma
 
 | Workspace | Desktop | Mobile |
 | --- | --- | --- |
-| Log sources | [Registry](phase8/sources.png) | [Registry](phase8/sources-mobile.png) |
-| Rule builder | [Definition and preview](phase8/builder.png) | [Definition and preview](phase8/builder-mobile.png) |
-| Simulation lab | [Library and results](phase8/lab.png) | [Library and results](phase8/lab-mobile.png) |
+| Log sources | [Registry](screenshots/phase8/sources.png) | [Registry](screenshots/phase8/sources-mobile.png) |
+| Rule builder | [Definition and preview](screenshots/phase8/builder.png) | [Definition and preview](screenshots/phase8/builder-mobile.png) |
+| Simulation lab | [Library and results](screenshots/phase8/lab.png) | [Library and results](screenshots/phase8/lab-mobile.png) |
 
 Screenshots use synthetic fixtures in a disposable local database. The importer tests exercise the live ingestion path locally. Use the **Simulation lab** for training on a hosted instance.
 
 ### Connect authorized log files
 
-Keep the Windows collector and its existing enrollment unchanged. For Linux, copy `log_shipper.py` and `collector.py` together onto an authorized machine with Python 3.12. Run with least-privilege read access to stable files. Use a private shell or inject secrets with a protected service environment. The existing `SX_COLLECTOR` bearer is a privileged shared ingestion token. Restrict it to trusted shippers. Create a separate random 64-hex-character `SX_MASK_KEY` in your secret manager for local pseudonymization. Keep it stable and local. Changing it breaks historical correlation and replay detection.
+Keep the Windows collector and its existing enrollment unchanged. For Linux, copy `collectors/log_shipper.py` and `collectors/collector.py` together onto an authorized machine with Python 3.12. Run with least-privilege read access to stable files. Use a private shell or inject secrets with a protected service environment. The existing `SX_COLLECTOR` bearer is a privileged shared ingestion token. Restrict it to trusted shippers. Create a separate random 64-hex-character `SX_MASK_KEY` in your secret manager for local pseudonymization. Keep it stable and local. Changing it breaks historical correlation and replay detection.
 
 ```bash
 read -rsp 'Collector bearer: ' SX_COLLECTOR && echo && export SX_COLLECTOR
@@ -98,7 +98,7 @@ gunicorn --no-control-socket --workers 1 --bind 0.0.0.0:$PORT 'app:create_app()'
 
 Startup adds origins, feeds, revisions, lab_runs and indexes idempotently. Allow time for the event-time index on large databases. Use the existing verified TLS PostgreSQL configuration on Render Free. The free local filesystem is ephemeral. Confirm sign-in, both streams, source inventory and an isolated simulation before resuming writers. Verify backup size against the existing 16 MiB limit. For rollback, restore the pre-upgrade snapshot into a clean database running the prior release before switching back. Older code does not understand the new snapshot layout.
 
-Run `python -m unittest` for SQLite. With the PostgreSQL driver installed and a disposable local PostgreSQL socket, set `SX_TEST_POSTGRES='host=/path/to/socket dbname=postgres'` and rerun the same command. Tests create temporary schemas. SQLite file-format tests always run on SQLite. Optional browser checks require the project virtualenv at `.venv`, Playwright Python, OpenSSL and Chromium at `/usr/bin/chromium`. Run `python browser_phase8.py` from the repository root. Use `--capture` to update screenshots. The test creates an isolated HTTPS server and test-only certificate on localhost port 8598.
+Run `python -m unittest` for SQLite. With the PostgreSQL driver installed and a disposable local PostgreSQL socket, set `SX_TEST_POSTGRES='host=/path/to/socket dbname=postgres'` and rerun the same command. Tests create temporary schemas. SQLite file-format tests always run on SQLite. Optional browser checks require the project virtualenv at `.venv`, Playwright Python, OpenSSL and Chromium at `/usr/bin/chromium`. Run `python tests/browser/browser_phase8.py` from the repository root. Use `--capture` to update screenshots. The test creates an isolated HTTPS server and test-only certificate on localhost port 8598.
 
 ## Local setup
 
@@ -117,7 +117,7 @@ gunicorn --no-control-socket -b 127.0.0.1:8591 'app:create_app()'
 
 The app reads the process environment directly. See .env.example for names. Never paste tokens into chat, logs or source files.
 
-Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/demo.json produce five alerts. Open **Incidents**, select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Live events refresh every 10 seconds while visible. Sign out clears the in-memory token.
+Open http://127.0.0.1:8591 in a local browser or over an SSH tunnel. Enter the analyst token. Choose **Load sample logs** once on a fresh database. The 12 synthetic events in static/data/demo.json produce five alerts. Open **Incidents**, select an alert, assign an owner, choose Investigating, add a note and save. Repeat with Resolved. Switch to Live events to check isolation. Live events refresh every 10 seconds while visible. Sign out clears the in-memory token.
 
 ## Analyst workspace
 
@@ -132,7 +132,7 @@ System health shows Windows heartbeat and ingestion health in the live stream. A
 1. Before any Render change, pause writers, let notification delivery finish and download a verified encrypted backup at `/assets/recovery.html`. Keep the signing key, recovery token, role tokens, provider settings and backup password. Render Free local files can disappear on restart or redeploy.
 2. Keep **SQLite** with `pip install -r requirements.txt` and an existing private `SX_DB`. For **PostgreSQL**, use `pip install -r requirements-postgres.txt` and set secret `SX_POSTGRES_URL` to a dedicated database URL. Use a direct connection with a trusted certificate and a database owner limited to that database. Remote connections require TLS with hostname verification. Leave the URL unset for SQLite. Switching backends creates missing tables without copying data.
 3. After approval start one worker with `gunicorn --no-control-socket --workers 1 --bind 0.0.0.0:$PORT 'app:create_app()'`. Use Python 3.12. Require HTTPS at the trusted proxy. Ensure Gunicorn recognizes forwarded HTTPS only from that proxy. Never expose the upstream directly. Startup adds missing tables. To migrate backends or recover an empty instance, take a safety backup on the destination and restore the source file using the recovery procedure below. Check both streams, roles, registrations, counts and heartbeat before resuming ingestion. For rollback to Phase 4, restore the pre-upgrade backup on a fresh Phase 4 SQLite instance with the original key.
-4. Keep all three original role tokens configured. To add individual accounts, run `python accounts.py` locally for each account and enter an independent strong password at the hidden prompts. Save only the generated scrypt hashes in the secret `SX_USERS` JSON object. Replace both placeholders with distinct hashes. Do not commit the object.
+4. Keep all three original role tokens configured. To add individual accounts, run `python -m sentinelx.auth.accounts` locally for each account and enter an independent strong password at the hidden prompts. Save only the generated scrypt hashes in the secret `SX_USERS` JSON object. Replace both placeholders with distinct hashes. Do not commit the object.
 
 ```json
 {"lead":{"role":"admin","hash":"<hash>"},"alex":{"role":"analyst","hash":"<hash>"},"review":{"role":"viewer","hash":"<hash>"}}
@@ -173,7 +173,7 @@ In Render logs look for `PostgreSQL connection failed [PG_…]`. Share only the 
 - PDF export never calls an external service. Successful Copilot guidance requested for the same incident, stream and unchanged evidence can appear separately as unverified advice. This cache holds up to 128 entries per worker for up to 15 minutes from the provider check. Restarting the worker clears it.
 - Simulation previews show a [one-page open incident](reports/short.pdf) and a [four-page resolved incident](reports/large.pdf). The PDF embeds subsets of ReportLab’s bundled [Bitstream Vera fonts](reports/bitstream-vera-license.txt).
 - For new **live High** incidents only, set an operator-controlled `SX_WEBHOOK_URL` (HTTPS, JSON text field, optional `SX_WEBHOOK_TOKEN` bearer) or `SX_SMTP_HOST`, `SX_SMTP_FROM`, `SX_SMTP_TO` with implicit TLS on `SX_SMTP_PORT` (default 465). Set `SX_SMTP_USER` and `SX_SMTP_PASSWORD` together if needed. Prefer HTTPS on Render Free where SMTP ports may be blocked. Only the incident number and a fixed high-severity notice leave the server. No simulated notifications go out. Each incident/channel is claimed once. A background worker drains queued rows on successful ingestion. Failures or interrupted sends require operator follow-up in System health. Restore skips unfinished deliveries to avoid replay.
-- Run `python -m unittest` for SQLite. For optional PostgreSQL regression tests install the PostgreSQL requirements and set `SX_TEST_POSTGRES` to a disposable local socket DSN such as `host=/var/run/postgresql dbname=sx_test`. Run `python -m unittest test_app test_telemetry test_response test_operations`. Each test creates and removes its own schema.
+- Run `python -m unittest` for SQLite. For optional PostgreSQL regression tests install the PostgreSQL requirements and set `SX_TEST_POSTGRES` to a disposable local socket DSN such as `host=/var/run/postgresql dbname=sx_test`. Run `python -m unittest tests.test_app tests.test_telemetry tests.test_response tests.test_operations`. Each test creates and removes its own schema.
 
 ## Optional integrations
 
@@ -202,10 +202,10 @@ A configured Gemini key takes precedence over OpenAI. No model is assumed. Missi
 ## Modules and built-in rules
 
 - **app.py** checks distinct bearer tokens and role permissions on the server. Viewers read, collectors ingest and analysts do both plus incident updates. A case starts with each alert. Updating its state and appending a note share one transaction.
-- **detection.py** validates exact fields, canonicalizes IPs and lowercases account names. A SQLite write transaction serializes ingestion and correlation so concurrent arrivals cannot both observe the same threshold crossing.
-- **schema.sql** links alerts to triggering events and notes to alerts. The timeline index narrows correlation to one source, event kind and five-minute window. The original API uses receipt time. Windows batches use UTC event time and separately record receipt time.
-- **static/ui.js** renders untrusted fields as text and fetches counts, the latest 50 events and the alert queue. Simulated and live streams never correlate. The single-event API accepts a stream flag. Collector routes ingest live data and the lab writes simulated events only.
-- **test_app.py** uses temporary databases and random credentials to verify permissions, validation, window expiry, isolation, rule results and persistence.
+- **sentinelx/detection/engine.py** validates exact fields, canonicalizes IPs and lowercases account names. A SQLite write transaction serializes ingestion and correlation so concurrent arrivals cannot both observe the same threshold crossing.
+- **sentinelx/database/schema.sql** links alerts to triggering events and notes to alerts. The timeline index narrows correlation to one source, event kind and five-minute window. The original API uses receipt time. Windows batches use UTC event time and separately record receipt time.
+- **static/js/ui.js** renders untrusted fields as text and fetches counts, the latest 50 events and the alert queue. Simulated and live streams never correlate. The single-event API accepts a stream flag. Collector routes ingest live data and the lab writes simulated events only.
+- **tests/test_app.py** uses temporary databases and random credentials to verify permissions, validation, window expiry, isolation, rule results and persistence.
 
 | Rule | Threshold within five minutes | Severity |
 |---|---|---|
@@ -333,7 +333,7 @@ systemctl restart sentinel
 
 ## Windows live telemetry
 
-**Server first.** Deploy the release containing collector.py through the existing Gunicorn service after backing up SQLite. Startup creates missing tables in the existing database. Keep the three existing role tokens unchanged. Require a trusted HTTPS origin and restrict access to authorized devices. Keep request bodies and Authorization headers out of proxy logs.
+**Server first.** Deploy the release containing `collectors/collector.py` through the existing Gunicorn service after backing up SQLite. Startup creates missing tables in the existing database. Keep the three existing role tokens unchanged. Require a trusted HTTPS origin and restrict access to authorized devices. Keep request bodies and Authorization headers out of proxy logs.
 
 **1. Prepare the authorized laptop.** Use a non-personal Windows computer name approved for display to all dashboard viewers. Use a standard account with permission to read Security events, typically via Event Log Readers. Have the administrator confirm success and failure auditing for Logon. In Windows PowerShell install Python if needed, reopen PowerShell, then check access without printing event contents.
 
@@ -344,7 +344,7 @@ Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction Stop | Out-Null
 $env:COMPUTERNAME
 ```
 
-**2. Register once from a trusted admin workstation.** Use the reviewed collector.py from the same release. No pip packages are required. Replace the example origin and LAB-01 with the HTTPS service origin and laptop computer name. Use a password manager to supply a unique random 64-character lowercase hex device secret. Enter that secret and a named admin session token at the hidden prompts. Legacy shared analyst access also works when enabled. Never distribute a role token with the collector.
+**2. Register once from a trusted admin workstation.** Use the reviewed `collectors/collector.py` from the same release. No pip packages are required. Replace the example origin and LAB-01 with the HTTPS service origin and laptop computer name. Use a password manager to supply a unique random 64-character lowercase hex device secret. Enter that secret and a named admin session token at the hidden prompts. Legacy shared analyst access also works when enabled. Never distribute a role token with the collector.
 
 ```powershell
 py -3.12 .\collector.py https://soc.example.org --register LAB-01
@@ -352,7 +352,7 @@ py -3.12 .\collector.py https://soc.example.org --register LAB-01
 
 The authenticated POST /api/collectors stores the uppercase hostname and SHA-256 digest. Duplicate registrations return 409. To invalidate a lost credential, stop collection and use [admin rotation](#production-verification-and-collector-recovery). This preserves the collector row and event history.
 
-**3. Run in the foreground on the laptop.** Copy only collector.py from the reviewed release. Use one process per device and the same Windows profile on restart. Enter only the device secret.
+**3. Run in the foreground on the laptop.** Copy only `collectors/collector.py` from the reviewed release. Use one process per device and the same Windows profile on restart. Enter only the device secret.
 
 ```powershell
 py -3.12 .\collector.py https://soc.example.org

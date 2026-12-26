@@ -11,8 +11,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-import quality
-import lab
+from sentinelx.detection import quality
+from sentinelx.detection import lab
 
 FILES = {'index.html', 'demo.js', 'demo.css', 'sample.pdf'}
 

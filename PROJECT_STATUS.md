@@ -161,5 +161,12 @@
 - Browser fixtures model these seven targets only. No production metrics or credentials. Pending review and separate approval for manual Pages publication.
 
 ## Console styling review
-- Updated static/style.css, index.html, graph.js, operations.js, ui.js, workspace.js, quality.js and pages/demo.{css,js}. Fixed narrow mobile graph filters and simplified guidance. Updated docs/pages.md and captured [before and after](docs/ui/README.md).
+- Updated static/style.css, index.html, graph.js, operations.js, ui.js, workspace.js, quality.js and pages/demo.{css,js}. Fixed narrow mobile graph filters and simplified guidance. Updated docs/pages.md and captured [before and after](docs/screenshots/ui/README.md).
 - Local checks passed. 86 unit tests, browser_phase8.py desktop/mobile and encrypted restore, tools/check_pages.py at 1440/768/390/320 px including network isolation. No backend or deployment changes. Awaiting PR review.
+
+## Repository organization checkpoint
+- Started refactor/repository-organization at verified main 38986cd. Before the move, 86/86 passed in each SQLite and local PostgreSQL configuration. Chromium passed desktop/mobile, encrypted recovery and four Pages widths.
+- Moved modules, collectors, tests, browser assets and screenshots with Git. Kept app.py and the Pages workflow at their existing paths. Local compatibility checks found identical routes and synthetic SQLite contents across startup. Next verify the relocated suite and documentation.
+- Final layout: root app.py, sentinelx/{auth,database,ingestion,detection,investigation,integrations,automation,reporting}, collectors/, static/{css,js,data}, tests/browser/, docs/screenshots/, pages/ and tools/. See the [module map](docs/architecture.md). Updated imports, test targets, asset compatibility, collector instructions, account provisioning example and .gitignore.
+- After the moves, the same 86 test identities passed in each database configuration. Additional disposable checks restored signed pre-move snapshots with the new code on SQLite and local PostgreSQL. Chromium passed the console at 1512 and 390 px, encrypted restore, and Pages at 1440, 768, 390 and 320 px. Verified local links, package imports and standalone CLI startup. Windows event collection used synthetic fixtures and mocked Windows APIs. File shipping used synthetic inputs over local HTTPS.
+- No production access, native Windows test or cloud deployment. Next step is approval to publish the local organization branch. No new configuration or schema changes required.

@@ -8,19 +8,15 @@ import time
 from flask import Flask, abort, g, request
 from werkzeug.exceptions import HTTPException
 
-from detection import ingest
-import accounts
-import sources
-import builder
-import lab
-import dispatch
-import reports
-import quality
-import telemetry
-import hunting
-import recovery
-import workspace
-import response as incident_response
+from sentinelx.auth import accounts
+from sentinelx.automation import response as incident_response
+from sentinelx.database import SCHEMA_PATH, recovery
+from sentinelx.detection import builder, lab, quality
+from sentinelx.detection.engine import ingest
+from sentinelx.ingestion import sources, telemetry
+from sentinelx.integrations import dispatch
+from sentinelx.investigation import hunting, workspace
+from sentinelx.reporting import reports
 
 
 def create_app():
@@ -42,7 +38,7 @@ def create_app():
     def db(*, startup=False):
         if 'db' not in g:
             if url:
-                from postgres import Database
+                from sentinelx.database.postgres import Database
                 g.db = Database(url, startup=startup)
                 return g.db
             g.db = sqlite3.connect(path)
@@ -56,7 +52,7 @@ def create_app():
             g.db.close()
 
     with app.app_context():
-        db(startup=True).executescript(Path(__file__).with_name('schema.sql').read_text())
+        db(startup=True).executescript(SCHEMA_PATH.read_text())
 
     access = accounts.Access()
 
@@ -78,6 +74,18 @@ def create_app():
             workspace.audit(conn, hunting.source(), 'Revoked sessions · ' + name)
         access.revoke(name)
         return {'ok': True}
+
+    # Keep previously published /assets/<file> links working.
+    @app.url_value_preprocessor
+    def legacy_asset(endpoint, values):
+        if endpoint == 'static' and '/' not in values['filename']:
+            name = values['filename']
+            if name.endswith('.js'):
+                values['filename'] = 'js/' + name
+            elif name == 'style.css':
+                values['filename'] = 'css/style.css'
+            elif name == 'demo.json':
+                values['filename'] = 'data/demo.json'
 
     @app.before_request
     def authorize():

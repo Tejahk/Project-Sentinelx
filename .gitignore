@@ -14,3 +14,30 @@ __pycache__/
 *.sqlite3-shm
 *.key
 *.pem
+
+# Local development and test outputs
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+playwright-report/
+test-results/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+.idea/
+
+# Private exports and credential stores
+*.sqlite-journal
+*.sqlite3-journal
+*.dump
+*.backup
+*.p12
+*.pfx
+*.jks
+*.keystore

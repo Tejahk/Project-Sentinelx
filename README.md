@@ -36,12 +36,29 @@
 - **Backend engineering** · Flask and Gunicorn, relational event and evidence tables, idempotent collector retries and transactional approval checks. [Inspect the API contracts](docs/engineering.md#api-boundaries).
 - **Security** · Named roles, device-specific pseudonyms, signed recovery snapshots and explicit approval for local case changes. [Review failure modes](docs/engineering.md#failure-modes-and-tradeoffs).
 
+## Repository map
+
+```text
+app.py                  Flask and Gunicorn entry point
+sentinelx/              auth, database, ingestion, detection, investigation,
+                        integrations, automation and reporting
+collectors/             Windows collector and file shipper
+static/                 Console HTML, css/, js/ and data/
+pages/                  Standalone public demo
+tests/                  Python regressions and browser/ checks
+tools/                  Local demo and Pages validation
+docs/                   Guides, portfolio, reports and screenshots
+.github/workflows/      Manual Pages deployment
+```
+
+[Module map and runtime contracts](docs/architecture.md) · [Collector setup](collectors/README.md) · [Local setup](docs/operations.md#local-setup)
+
 ## Verification and scope
 
 | Evidence | What was verified |
 | --- | --- |
-| Windows telemetry | The operator previously confirmed five real events on the hosted dashboard. No private records are published. The [replay test](test_telemetry.py) uses synthetic Windows records. |
-| Database and API | 80 tests passed with SQLite and 80 with local PostgreSQL selected. File-format tests still use SQLite. [Reproduce the checks](docs/engineering.md#verification). |
+| Windows telemetry | The operator previously confirmed five real events on the hosted dashboard. No private records are published. The [replay test](tests/test_telemetry.py) uses synthetic Windows records. |
+| Database and API | 86 tests passed with SQLite and 86 with local PostgreSQL selected. File-format tests still use SQLite. [Reproduce the checks](docs/engineering.md#verification). |
 | Browser | Desktop and mobile Chromium checks passed, including an encrypted backup and restore exercise. The local walkthrough also produced the downloadable report. |
 | External services | Gemini, OpenAI, VirusTotal, AbuseIPDB and notifications have integration code. This review used local tests or mocks. It did not verify provider accounts, Slack delivery or hosted database health. |
 

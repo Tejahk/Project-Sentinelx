@@ -26,9 +26,9 @@ This exercise uses a fresh local database. The initial 12 sample events establis
 
 ## What changed during engineering review
 
-- **Lost acknowledgment.** A client can time out after a successful commit. A persistent checkpoint alone would resend records. A server-side event identity makes those retries safe. The [restart test](../test_telemetry.py) exercises both sides of that failure.
+- **Lost acknowledgment.** A client can time out after a successful commit. A persistent checkpoint alone would resend records. A server-side event identity makes those retries safe. The [restart test](../tests/test_telemetry.py) exercises both sides of that failure.
 - **Approval compatibility.** Adding the stream to a shared query changed the fingerprint of pending playbooks. The [review fix](https://github.com/Tejahk/Project-Sentinelx/commit/86fe4f5206384697b2174283d59bbf0e5754567f) passed stream identity directly to the guidance cache and preserved existing approval inputs.
-- **Trust on continuation pages.** Long advisory text could flow onto a page without its warning. The report now repeats the unverified label and provider in the table header. [Regression tests](../test_reports.py) cover pagination, expiry and changed evidence.
+- **Trust on continuation pages.** Long advisory text could flow onto a page without its warning. The report now repeats the unverified label and provider in the table header. [Regression tests](../tests/test_reports.py) cover pagination, expiry and changed evidence.
 
 ## Interview prompts
 

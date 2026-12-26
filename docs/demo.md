@@ -26,10 +26,10 @@ This is a disposable local admin account so you can save rules. The launcher sup
 **Public demo.** In a second terminal at the repository root, run this isolated Windows collector replay test.
 
 ```bash
-env -u SX_TEST_POSTGRES .venv/bin/python -m unittest -v test_telemetry.Windows.test_replay_restart_and_detection
+env -u SX_TEST_POSTGRES .venv/bin/python -m unittest -v tests.test_telemetry.Windows.test_replay_restart_and_detection
 ```
 
-Read the [assertions](../test_telemetry.py#L53-L66). Five masked Security 4625 fixtures are accepted. After restart, resubmitting the batch yields five duplicates and no new events. The test uses its own database and leaves the demo empty.
+Read the [assertions](../tests/test_telemetry.py#L53-L66). Five masked Security 4625 fixtures are accepted. After restart, resubmitting the batch yields five duplicates and no new events. The test uses its own database and leaves the demo empty.
 
 **Private operator alternative.** Only with permission, use an already enrolled Windows machine and a separate authenticated console. Follow [Windows setup](operations.md#windows-live-telemetry) ahead of time. In Live → System health check the heartbeat. Lock and unlock your own session, then search **Threat Hunting → Windows ID 4624** for the matching time and registered host. Verify the event record and masked identifiers. A heartbeat alone cannot confirm event delivery. If auditing is unavailable, report the gap. Never screen-share live records. Return to the disposable demo.
 
